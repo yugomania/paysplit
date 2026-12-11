@@ -130,15 +130,43 @@ describe.skipIf(!hasDb)('Phase C: Restricted DB Runtime Security & Ledger Invari
     await expect(db.delete(auditLogs).where(eq(auditLogs.id, auditId))).rejects.toThrow();
   });
 
-  it('enforces RLS isolation: User B cannot see User A wallets, and pooled connections do not leak tenant context', async () => {
+  it('enforces RLS isolation: User B cannot read or write User A wallets, and pooled connections isolate context on failure', async () => {
     const seenByB = await withTenantTx(userB, async (tx) => {
       return tx.select().from(goalWallets).where(eq(goalWallets.id, walletAId));
     });
     expect(seenByB).toHaveLength(0);
 
-    // Next pooled query with no tenant context must also see 0 rows
+    // Cross-tenant write (UPDATE, INSERT-for-userA) blocked under User B context
+    const updatedByB = await withTenantTx(userB, async (tx) => {
+      return tx
+        .update(goalWallets)
+        .set({ name: 'Hijacked' })
+        .where(eq(goalWallets.id, walletAId))
+        .returning({ id: goalWallets.id });
+    });
+    expect(updatedByB).toHaveLength(0);
+
+    await expect(
+      withTenantTx(userB, async (tx) => {
+        await tx.insert(goalWallets).values({ userId: userA, name: 'Spoofed', category: 'Savings' });
+      }),
+    ).rejects.toThrow();
+
+    // Transaction failure inside User A context must not leak tenant context to the next pooled query
+    await expect(
+      withTenantTx(userA, async () => {
+        throw new Error('Simulated mid-transaction failure');
+      }),
+    ).rejects.toThrow('Simulated mid-transaction failure');
+
+    // Next pooled query with no tenant context must also see 0 rows and empty settings
     const seenNoTenant = await db.select().from(goalWallets).where(eq(goalWallets.id, walletAId));
     expect(seenNoTenant).toHaveLength(0);
+    const ctxCheck = await db.execute(
+      sql`SELECT current_setting('app.current_user_id', true) AS uid, current_setting('app.is_admin', true) AS adm`,
+    );
+    expect((ctxCheck.rows[0] as { uid: string | null }).uid || '').toBe('');
+    expect((ctxCheck.rows[0] as { adm: string | null }).adm || '').toBe('');
 
     // Explicit admin context can inspect across tenants
     const seenByAdmin = await withAdminTx(async (tx) => {
@@ -147,7 +175,20 @@ describe.skipIf(!hasDb)('Phase C: Restricted DB Runtime Security & Ledger Invari
     expect(seenByAdmin).toHaveLength(1);
   });
 
-  it('rejects unbalanced ledger postings via deferred constraint trigger', async () => {
+  it('rejects empty, incomplete, and unbalanced ledger postings via deferred constraint triggers', async () => {
+    // Empty posting (0 entries)
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.insert(ledgerTransactions).values({
+          reference: `empty_${Date.now()}`,
+          kind: 'TEST',
+          userId: userA,
+          description: 'empty posting',
+        });
+      }),
+    ).rejects.toThrow();
+
+    // Incomplete / unbalanced posting (1 DEBIT entry)
     await expect(
       db.transaction(async (tx) => {
         const [acc] = await tx

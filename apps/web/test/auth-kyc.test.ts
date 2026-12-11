@@ -42,6 +42,9 @@ import { POST as logoutPost } from '../src/app/api/auth/logout/route';
 import { POST as forgotPost } from '../src/app/api/auth/forgot-password/route';
 import { POST as resetPost } from '../src/app/api/auth/reset-password/route';
 import { PATCH as profilePatch } from '../src/app/api/me/profile/route';
+import { GET as meGet } from '../src/app/api/me/route';
+import { POST as passwordChangePost } from '../src/app/api/me/password/route';
+import { GET as kycStatusGet } from '../src/app/api/kyc/status/route';
 import { POST as kycIdPost } from '../src/app/api/kyc/identity/route';
 import { POST as kycLivePost } from '../src/app/api/kyc/liveness/route';
 import { POST as walletPost } from '../src/app/api/wallets/route';
@@ -163,22 +166,52 @@ describe.skipIf(!hasDb)('Phase D–H: Authentication, KYC & Eligibility Enforcem
     );
     expect(badLogin.status).toBe(401);
 
-    // Valid login sets rotated session
+    // Valid login rotates session (token changes and old token is revoked)
+    const tokenAfterVerify = mockCookieJar.get(SESSION_COOKIE)!;
     const okLogin = await loginPost(
       req('http://localhost:3000/api/auth/login', 'POST', { email, password: 'Password1!' }, ORIGIN, '10.0.0.9'),
     );
     expect(okLogin.status).toBe(200);
     const activeToken = mockCookieJar.get(SESSION_COOKIE)!;
     expect(activeToken).toBeTruthy();
+    expect(activeToken).not.toBe(tokenAfterVerify);
+
+    // Password change requires currentPassword reauthentication and rotates session
+    const badPwChange = await passwordChangePost(
+      req('http://localhost:3000/api/me/password', 'POST', {
+        currentPassword: 'WrongPassword1!',
+        newPassword: 'UpdatedPassword1!',
+        confirmPassword: 'UpdatedPassword1!',
+      }),
+    );
+    expect(badPwChange.status).toBe(401);
+
+    const okPwChange = await passwordChangePost(
+      req('http://localhost:3000/api/me/password', 'POST', {
+        currentPassword: 'Password1!',
+        newPassword: 'UpdatedPassword1!',
+        confirmPassword: 'UpdatedPassword1!',
+      }),
+    );
+    expect(okPwChange.status).toBe(200);
+    const tokenAfterPwChange = mockCookieJar.get(SESSION_COOKIE)!;
+    expect(tokenAfterPwChange).not.toBe(activeToken);
 
     // Logout revokes session
     const outRes = await logoutPost(req('http://localhost:3000/api/auth/logout', 'POST'));
     expect(outRes.status).toBe(200);
-    mockCookieJar.set(SESSION_COOKIE, activeToken); // simulate replaying revoked cookie
+    mockCookieJar.set(SESSION_COOKIE, tokenAfterPwChange); // simulate replaying revoked cookie
     const afterLogout = await walletPost(
       req('http://localhost:3000/api/wallets', 'POST', { name: 'W', category: 'Savings' }),
     );
     expect(afterLogout.status).toBe(401);
+
+    // Unauthorized profile access without session returns 401
+    mockCookieJar.clear();
+    expect((await meGet()).status).toBe(401);
+    expect(
+      (await profilePatch(req('http://localhost:3000/api/me/profile', 'PATCH', { country: 'NG', phone: '08031234567' }))).status,
+    ).toBe(401);
 
     // Expired session rejected
     const expSess = `expired_sess_${Date.now()}`;
@@ -231,7 +264,23 @@ describe.skipIf(!hasDb)('Phase D–H: Authentication, KYC & Eligibility Enforcem
     expect(lastStatus).toBe(429);
   });
 
-  it('enforces CSRF protection, admin role separation, cross-user isolation, and pre-KYC financial gating', async () => {
+  it('prevents privilege escalation on registration and enforces admin role separation + CSRF', async () => {
+    // Attempted privilege escalation via role='ADMIN' in registration payload is ignored
+    const escEmail = `esc_${Date.now()}@test.local`;
+    testEmails.push(escEmail);
+    await registerPost(
+      req('http://localhost:3000/api/auth/register', 'POST', {
+        firstName: 'Attacker',
+        lastName: 'User',
+        email: escEmail,
+        password: 'Password1!',
+        confirmPassword: 'Password1!',
+        role: 'ADMIN',
+      }),
+    );
+    const [escUser] = await db.select().from(users).where(eq(users.email, escEmail)).limit(1);
+    expect(escUser?.role).toBe('USER');
+
     const emailA = `usera_${Date.now()}@test.local`;
     const emailB = `userb_${Date.now()}@test.local`;
     await registerAndVerify(emailA, '10.0.2.1');
@@ -273,7 +322,7 @@ describe.skipIf(!hasDb)('Phase D–H: Authentication, KYC & Eligibility Enforcem
     ).toBe(403);
     expect((await runNowPost(req('http://localhost:3000/api/splits/run-now', 'POST'))).status).toBe(403);
     expect(
-      (await moveSalaryPost(req(`http://localhost:3000/api/wallets/${walletId}/move-to-salary`, 'POST'))).status,
+      (await moveSalaryPost(req(`http://localhost:3000/api/wallets/${walletId}/move-to-salary`, 'POST', { amountNaira: '100' }), { params: Promise.resolve({ id: walletId }) })).status,
     ).toBe(403);
 
     // User B cannot access/use User A's wallet to create a rule
@@ -337,5 +386,63 @@ describe.skipIf(!hasDb)('Phase D–H: Authentication, KYC & Eligibility Enforcem
     expect(kycRow?.livenessPassed).toBe(0);
 
     fetchSpy.mockRestore();
+  });
+
+  it('supports deterministic demonstration KYC (approved, pending, rejected, expired) and blocks demo under live payment keys', async () => {
+    const prevMode = process.env.KYC_PROVIDER_MODE;
+    const prevHp = process.env.HEPAID_SECRET_KEY;
+    process.env.KYC_PROVIDER_MODE = 'demo';
+    process.env.HEPAID_SECRET_KEY = 'hp_test_sk_demo';
+
+    try {
+      const email = `demokyc_${Date.now()}@test.local`;
+      await registerAndVerify(email, '10.0.4.1');
+      await profilePatch(
+        req('http://localhost:3000/api/me/profile', 'PATCH', { country: 'NG', phone: '08031234567' }),
+      );
+
+      // Pending review
+      const pendRes = await kycIdPost(
+        req('http://localhost:3000/api/kyc/identity', 'POST', { idType: 'BVN', idNumber: '11111111111' }),
+      );
+      expect((await pendRes.json()).data.status).toBe('PENDING_REVIEW');
+
+      // Expired / Action required
+      const expRes = await kycIdPost(
+        req('http://localhost:3000/api/kyc/identity', 'POST', { idType: 'BVN', idNumber: '99999999999' }),
+      );
+      expect((await expRes.json()).data.status).toBe('ACTION_REQUIRED');
+
+      // Rejected
+      const rejRes = await kycIdPost(
+        req('http://localhost:3000/api/kyc/identity', 'POST', { idType: 'BVN', idNumber: '00000000000' }),
+      );
+      expect((await rejRes.json()).data.status).toBe('REJECTED');
+
+      // Approved flow (synthetic test BVN + demo:pass: liveness)
+      const okId = await kycIdPost(
+        req('http://localhost:3000/api/kyc/identity', 'POST', { idType: 'BVN', idNumber: '22222222222' }),
+      );
+      expect((await okId.json()).data.status).toBe('IN_PROGRESS');
+
+      const okLive = await kycLivePost(
+        req('http://localhost:3000/api/kyc/liveness', 'POST', { selfieBase64: 'demo:pass:synthetic_liveness_ok' }),
+      );
+      expect((await okLive.json()).data.status).toBe('APPROVED');
+
+      const stJson = await (await kycStatusGet()).json();
+      expect(stJson.data.isSimulated).toBe(true);
+      expect(stJson.data.status).toBe('APPROVED');
+
+      // Live payment key must block demo KYC
+      process.env.HEPAID_SECRET_KEY = 'hp_live_sk_forbidden';
+      const blockedRes = await kycIdPost(
+        req('http://localhost:3000/api/kyc/identity', 'POST', { idType: 'BVN', idNumber: '22222222222' }),
+      );
+      expect(blockedRes.status).toBe(500);
+    } finally {
+      process.env.KYC_PROVIDER_MODE = prevMode;
+      process.env.HEPAID_SECRET_KEY = prevHp;
+    }
   });
 });

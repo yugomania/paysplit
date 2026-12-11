@@ -1,15 +1,15 @@
 # Requirements Traceability Matrix
 
-> Status legend: **Planned** | **Foundation** (domain/schema/port ready, endpoint/UI pending) | **Implemented** (coded + tested)
+> Status legend: **Planned** | **Foundation** | **Backend Tested (Mocked Provider)** | **Backend Tested (Live DB)** | **Implemented & Live-Verified**
 
-| ID | Source | Priority | Component | Acceptance Criteria Summary | Planned Test | Status |
+| ID | Source | Priority | Component | Acceptance Criteria Summary | Automated Test | Live Provider Status / Blocker |
 |---|---|---|---|---|---|---|
-| FR-01 | PRD §8.1 | Must | Auth register & verify | Name, email, password rules, email verification, rate-limited resend | Integration + E2E | Backend Tested |
-| FR-02 | PRD §8.1 | Must | Dashboard & onboarding | Dashboard post-verify, resume prompt, block restricted actions | Integration | Planned |
-| FR-03 | PRD §8.1 | Must | Profile setup | Country (NG) & validated NG phone | Integration | Backend Tested |
-| FR-04 | PRD §8.1 | Must | Dojah KYC & liveness | BVN or NIN + OTP + `/api/v1/ml/liveness`; pending != approved | Integration (Dojah sandbox) | Backend Tested (mocked HTTP; live keys pending) |
-| FR-05 | PRD §8.1 | Must | KYC status model | 7 normalized statuses; masked IDs | Unit + Integration | Backend Tested |
-| FR-06 | PRD §8.2 | Must | Server KYC gate | Pre-KYC config allowed; financial execution blocked (`403`) | Integration | Backend Tested |
+| FR-01 | PRD §8.1 | Must | Auth register & verify | Name, email, password rules, email verification, rate-limited resend | `auth-kyc.test.ts` (Passed) | Live ZeptoMail SMTP unverified (mocked in test) |
+| FR-02 | PRD §8.1 | Must | Dashboard & onboarding | Dashboard post-verify, resume prompt, block restricted actions | Planned (UI) | Awaiting Figma PDF |
+| FR-03 | PRD §8.1 | Must | Profile setup | Country (NG) & validated NG phone | `auth-kyc.test.ts` (Passed) | UI pending Figma |
+| FR-04 | PRD §8.1 | Must | Dojah + Demo KYC & liveness | BVN or NIN + `/api/v1/ml/liveness`; Demo mode deterministic | `auth-kyc.test.ts` (Passed) | Dojah live unverified (no keys); Demo KYC active |
+| FR-05 | PRD §8.1 | Must | KYC status model | 7 normalized statuses; masked IDs; `isSimulated` flag | `auth-kyc.test.ts` (Passed) | Backend Complete |
+| FR-06 | PRD §8.2 | Must | Server KYC gate | Pre-KYC config allowed; financial execution blocked (`403`) | `auth-kyc.test.ts` (Passed) | Backend Complete |
 | FR-07 | PRD §8.3 | Must | Salary collection account | Provision HePaid Wallet post-KYC; copyable details; idempotent credits | Spike + Integration | Foundation |
 | FR-08 | PRD §8.3 | Must | Expected salary date | Day 1–31 clamped; informational only; never auto-splits | Unit + UI | Foundation |
 | FR-09 | PRD §8.4 | Must | Wallets CRUD | Categories, optional target, Save / Save & Create Rule, max 1 rule | Integration | Foundation |
@@ -27,10 +27,10 @@
 | FR-21 | PRD §8.6 | Must | Dashboard | Balances, copyable acct, expected dates, recent splits/txns | Integration + UI | Planned |
 | FR-22 | PRD §8.6 | Must | Transaction history | Unified ledger history, search, filters, CSV/PDF export | Integration | Planned |
 | FR-23 | PRD §8.6 | Must | Detail, receipt & statements | PDF receipt, CSV & PDF statements reconciling w/ ledger | Integration | Planned |
-| FR-24 | PRD §8.7 | Must | Notification preferences | Channel prefs + mandatory vs optional transactional emails | Integration | Foundation |
-| FR-25 | PRD §8.7 | Must | Settings & data export | Profile, expected date, password change, JSON data export | Integration | Planned |
-| FR-26 | PRD §8.8 | Must | Access control & PII | User-scoped queries, RLS, masked PII, zero client secrets | Integration | Backend Tested |
-| FR-27 | PRD §8.8 | Must | Double-entry ledger | Balanced immutable postings, DB triggers, derived balances | Unit + DB Trigger | Core + DB Tested |
+| FR-24 | PRD §8.7 | Must | Notification preferences | Channel prefs + durable `email_outbox` retry & dedupe | `email-outbox.test.ts` (Passed) | Live ZeptoMail unverified; UI pending |
+| FR-25 | PRD §8.7 | Must | Settings & data export | Profile, expected date, password change, JSON data export | `auth-kyc.test.ts` (pw change) | Export & UI pending |
+| FR-26 | PRD §8.8 | Must | Access control & PII | User-scoped queries, RLS (`paysplit_runtime`), masked PII | `db-security.test.ts` + `auth-kyc.test.ts` | Backend & Neon RLS Verified |
+| FR-27 | PRD §8.8 | Must | Double-entry ledger | Balanced immutable postings, empty/incomplete/unbalanced rejected | `ledger.test.ts` + `db-security.test.ts` | Core & Neon Triggers Verified |
 | FR-28 | PRD §8.8 | Must | Idempotency & reversals | `Idempotency-Key`, GET-before-retry, `TRANSFER_REVERSED` | Unit + Integration | Foundation |
 | FR-29 | PRD §8.9 | Must | Admin auth & separation | Separate `/admin/login`, role check, audited | Integration | Foundation |
 | FR-30 | PRD §8.9 | Must | Admin users & eligibility | Totals, search, verified+active eligibility check | Integration | Planned |

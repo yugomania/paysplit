@@ -21,10 +21,16 @@
 | **Clickjacking / XSS / Transport** | CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, HSTS | `apps/web/next.config.ts` |
 | **Abuse / Brute Force** | DB-backed rate limits on auth, KYC, and Run Now endpoints | `rate_limits` table |
 
-## 3. Known Limitations (Foundation Stage)
-- Authentication, KYC, and payment endpoints are not yet exposed/wired end-to-end in this foundation milestone.
-- Neon's default owner connection string (`neondb_owner`) bypasses RLS; a dedicated `paysplit_app` runtime database role must be configured for production/runtime enforcement.
-- Email delivery via `email_outbox` + ZeptoMail SMTP is **at-least-once**, not exactly-once.
+## 3. Temporary Identity Secret Retention (`kyc_secrets`)
+- **Necessity:** HePaid's `POST /v1/wallets` requires the customer's BVN or NIN at salary-account provisioning time (`FR-07`), which happens after KYC approval (`FR-04`).
+- **Encryption:** Stored using authenticated `AES-256-GCM` (`KYC_ENCRYPTION_KEY`, 32-byte server-only key) with a random 12-byte IV and authentication tag per record.
+- **Retention & Deletion:** Deleted immediately inside the same transaction once the HePaid salary wallet is provisioned (`ACTIVE`), deleted on KYC `REJECTED`, and purged after 24 hours by `/api/internal/tick` if abandoned.
+- **Biometrics:** Selfie/liveness images are forwarded in-memory to the provider and **never persisted** in the database or object storage.
 
-## 4. Reporting Security Issues
+## 4. Known Limitations & Unverified Live Integrations
+- **Live ZeptoMail SMTP delivery:** Outbox queueing, deduplication, and retry/dead-lettering are automated-tested (`email-outbox.test.ts`); live SMTP delivery remains **unverified** until authorized credentials are confirmed/tested.
+- **Live Dojah KYC:** Dojah adapter (`GET /api/v1/kyc/bvn`, `/nin`, `POST /api/v1/ml/liveness`) is implemented and automated-tested with mocked HTTP; live sandbox verification remains **unverified** until `DOJAH_APP_ID` / `DOJAH_SECRET_KEY` are configured. A clearly labelled `DemoKycVerificationProvider` (`KYC_PROVIDER_MODE=demo`) is available for capstone demonstration and is hard-blocked if `hp_live_*` payment keys are present.
+- **UI & Live Payments:** UI screens await the exported Figma PDF; payment/split routes are scheduled for the next milestone.
+
+## 5. Reporting Security Issues
 Report suspected vulnerabilities privately to the repository owner before opening a public issue.

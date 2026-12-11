@@ -1,3 +1,4 @@
+import 'server-only';
 import { and, eq, isNull } from 'drizzle-orm';
 import {
   executionStatus,
@@ -11,7 +12,6 @@ import {
 } from '@paysplit/core';
 import {
   beneficiaries,
-  db,
   goalWallets,
   kycProfiles,
   notifications,
@@ -22,11 +22,19 @@ import {
   splitRules,
   transfers,
   users,
+  withAdminTx,
+  withTenantTx,
 } from './db';
 import { decryptString } from './crypto';
 import { getUserBalances, lockUserSalaryAccount, postLedgerTransaction } from './ledger-service';
 import { HePaidError, hepaidProvider } from './providers/hepaid';
 import { enqueueEmail } from './providers/email';
+
+function currentPayCycleKey(userId: string, now = new Date()): string {
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  return `${userId}:${y}-${m}`;
+}
 
 export async function confirmSalaryCredit(input: {
   userId: string;
@@ -39,7 +47,7 @@ export async function confirmSalaryCredit(input: {
   const netMinor = input.amountMinor - input.feeMinor;
   if (netMinor <= 0n) throw new Error('Net salary credit must be positive');
 
-  const result = await db.transaction(async (tx) => {
+  const result = await withTenantTx(input.userId, async (tx) => {
     await lockUserSalaryAccount(tx, input.userId);
 
     const [existing] = await tx
@@ -108,10 +116,12 @@ export async function confirmSalaryCredit(input: {
     trigger: 'AUTOMATIC',
   });
 
-  await db
-    .update(salaryCredits)
-    .set({ status: exec ? 'SPLIT' : 'UNSPLIT' })
-    .where(eq(salaryCredits.id, result.creditId));
+  await withTenantTx(input.userId, async (tx) => {
+    await tx
+      .update(salaryCredits)
+      .set({ status: exec ? 'SPLIT' : 'UNSPLIT' })
+      .where(eq(salaryCredits.id, result.creditId));
+  });
 
   return { creditId: result.creditId, executionId: exec?.executionId ?? null, duplicate: false };
 }
@@ -133,7 +143,7 @@ export async function executeSplit(input: {
     narration: string;
   }> = [];
 
-  const created = await db.transaction(async (tx) => {
+  const created = await withTenantTx(input.userId, async (tx) => {
     await lockUserSalaryAccount(tx, input.userId);
 
     const [u] = await tx.select().from(users).where(eq(users.id, input.userId)).limit(1);
@@ -149,6 +159,19 @@ export async function executeSplit(input: {
         .where(eq(splitExecutions.salaryCreditId, input.salaryCreditId))
         .limit(1);
       if (existingExec) return { executionId: existingExec.id, alreadyExisted: true };
+    }
+
+    const payCycleKey = input.trigger === 'AUTOMATIC' ? currentPayCycleKey(input.userId) : null;
+    if (payCycleKey) {
+      const [cycleExec] = await tx
+        .select({ id: splitExecutions.id })
+        .from(splitExecutions)
+        .where(and(eq(splitExecutions.trigger, 'AUTOMATIC'), eq(splitExecutions.payCycleKey, payCycleKey)))
+        .limit(1);
+      if (cycleExec) {
+        // Pay cycle already had an automatic split; keep funds in salary account for manual Run Now.
+        return null;
+      }
     }
 
     const { salaryAvailableMinor } = await getUserBalances(tx, input.userId);
@@ -202,6 +225,7 @@ export async function executeSplit(input: {
       .values({
         userId: input.userId,
         salaryCreditId: input.salaryCreditId,
+        payCycleKey,
         trigger: input.trigger,
         salaryAmountMinor: salaryBase,
         totalAllocatedMinor: plan.totalPlanned,
@@ -387,10 +411,9 @@ export async function executeSplit(input: {
           failureReason: err.message,
         });
       } else {
-        await db
-          .update(transfers)
-          .set({ status: 'UNCERTAIN' })
-          .where(eq(transfers.reference, qt.reference));
+        await withAdminTx(async (tx) => {
+          await tx.update(transfers).set({ status: 'UNCERTAIN' }).where(eq(transfers.reference, qt.reference));
+        });
       }
     }
   }
@@ -405,13 +428,14 @@ export async function applyTransferOutcome(input: {
   feeMinor?: bigint;
   failureReason?: string | null;
 }): Promise<void> {
-  await db.transaction(async (tx) => {
+  await withAdminTx(async (tx) => {
     const [tr] = await tx.select().from(transfers).where(eq(transfers.reference, input.reference)).limit(1);
     if (!tr) return;
 
     await lockUserSalaryAccount(tx, tr.userId);
 
-    const next = nextTransferStatus(tr.status as TransferStatus, input.incomingStatus);
+    const prevStatus = tr.status as TransferStatus;
+    const next = nextTransferStatus(prevStatus, input.incomingStatus);
     const fee = input.feeMinor ?? tr.feeMinor;
 
     await tx
@@ -425,7 +449,7 @@ export async function applyTransferOutcome(input: {
       })
       .where(eq(transfers.id, tr.id));
 
-    if (next === 'SUCCEEDED' && tr.status !== 'SUCCEEDED') {
+    if (next === 'SUCCEEDED' && prevStatus !== 'SUCCEEDED') {
       await postLedgerTransaction(
         tx,
         postings.transferSettled(`settle_${tr.id}`, tr.userId, tr.amountMinor, fee),
@@ -452,13 +476,13 @@ export async function applyTransferOutcome(input: {
           text: `Your transfer of ${formatNaira(tr.amountMinor)} (ref: ${tr.reference}) succeeded.`,
         });
       }
-    } else if ((next === 'FAILED' || next === 'REVERSED') && tr.status !== 'FAILED' && tr.status !== 'REVERSED') {
+    } else if (next === 'FAILED' && prevStatus !== 'FAILED' && prevStatus !== 'REVERSED') {
       await postLedgerTransaction(
         tx,
         postings.transferReleased(`rel_${tr.id}`, tr.userId, tr.amountMinor, fee),
         {
           userId: tr.userId,
-          description: `Transfer ${next.toLowerCase()} — funds returned (${tr.reference})`,
+          description: `Transfer failed — hold released (${tr.reference})`,
           metadata: { transferId: tr.id, reason: input.failureReason ?? null },
         },
       );
@@ -468,27 +492,54 @@ export async function applyTransferOutcome(input: {
           .set({
             status: 'FAILED',
             actualMinor: 0n,
-            reason: input.failureReason ?? `Transfer ${next.toLowerCase()}`,
+            reason: input.failureReason ?? 'Transfer failed',
           })
           .where(eq(splitExecutionItems.id, tr.executionItemId));
       }
       await tx.insert(notifications).values({
         userId: tr.userId,
-        title: `Transfer ${next.toLowerCase()}`,
+        title: 'Transfer failed',
         body: `${formatNaira(tr.amountMinor)} was returned to your salary account. ${input.failureReason ?? ''}`.trim(),
         kind: 'TRANSFER_FAILED',
       });
       const [u] = await tx.select().from(users).where(eq(users.id, tr.userId)).limit(1);
       if (u) {
         await enqueueEmail({
-          dedupeKey: `transfer_fail:${tr.id}:${next}`,
+          dedupeKey: `transfer_fail:${tr.id}:FAILED`,
           toEmail: u.email,
           template: 'TRANSFER_FAILED',
-          subject: `Transfer ${next.toLowerCase()}: ${formatNaira(tr.amountMinor)}`,
-          html: `<p>Hi ${u.firstName},</p><p>Your transfer of <strong>${formatNaira(tr.amountMinor)}</strong> (${tr.reference}) ${next.toLowerCase()}. Funds have been returned to your salary balance.</p>`,
-          text: `Your transfer of ${formatNaira(tr.amountMinor)} (${tr.reference}) ${next.toLowerCase()}. Funds returned to your salary balance.`,
+          subject: `Transfer failed: ${formatNaira(tr.amountMinor)}`,
+          html: `<p>Hi ${u.firstName},</p><p>Your transfer of <strong>${formatNaira(tr.amountMinor)}</strong> (${tr.reference}) failed. Funds have been returned to your salary balance.</p>`,
+          text: `Your transfer of ${formatNaira(tr.amountMinor)} (${tr.reference}) failed. Funds returned to your salary balance.`,
         });
       }
+    } else if (next === 'REVERSED' && prevStatus !== 'REVERSED') {
+      const posting =
+        prevStatus === 'SUCCEEDED'
+          ? postings.transferReversed(`rev_${tr.id}`, tr.userId, tr.amountMinor, fee)
+          : postings.transferReleased(`rel_${tr.id}`, tr.userId, tr.amountMinor, fee);
+
+      await postLedgerTransaction(tx, posting, {
+        userId: tr.userId,
+        description: `Transfer reversed — funds returned (${tr.reference})`,
+        metadata: { transferId: tr.id, reason: input.failureReason ?? null },
+      });
+      if (tr.executionItemId) {
+        await tx
+          .update(splitExecutionItems)
+          .set({
+            status: 'FAILED',
+            actualMinor: 0n,
+            reason: input.failureReason ?? 'Transfer reversed by bank',
+          })
+          .where(eq(splitExecutionItems.id, tr.executionItemId));
+      }
+      await tx.insert(notifications).values({
+        userId: tr.userId,
+        title: 'Transfer reversed',
+        body: `${formatNaira(tr.amountMinor)} was reversed and returned to your salary account.`,
+        kind: 'TRANSFER_FAILED',
+      });
     }
 
     if (tr.executionItemId) {

@@ -19,6 +19,8 @@ export async function GET() {
     return jsonOk({
       status: profile?.status ?? 'NOT_STARTED',
       region: profile?.region ?? user.country ?? 'NG',
+      provider: profile?.provider ?? 'dojah',
+      isSimulated: profile?.provider === 'demo',
       idType: profile?.idType ?? null,
       maskedId: profile?.maskedId ?? null,
       livenessPassed: Boolean(profile?.livenessPassed),

@@ -39,10 +39,14 @@ export async function POST(req: Request) {
     const masked = maskId(idNumber);
     const fingerprint = hmacFingerprint(`${idType}:${idNumber}`);
 
+    const isSimulated = Boolean(provider.isSimulated);
+    const providerName = isSimulated ? 'demo' : 'dojah';
+
     await withTenantTx(user.id, async (tx) => {
       await tx
         .update(kycProfiles)
         .set({
+          provider: providerName,
           status: result.status,
           idType,
           maskedId: masked,

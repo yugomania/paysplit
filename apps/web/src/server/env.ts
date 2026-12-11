@@ -11,6 +11,7 @@ const ServerEnvSchema = z.object({
   DOJAH_BASE_URL: z.string().url().default('https://sandbox.dojah.io'),
   DOJAH_APP_ID: z.string().optional().default(''),
   DOJAH_SECRET_KEY: z.string().optional().default(''),
+  KYC_PROVIDER_MODE: z.enum(['dojah', 'demo']).default('dojah'),
   SMTP_HOST: z.string().default('smtp.zeptomail.com'),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_USER: z.string().optional().default(''),

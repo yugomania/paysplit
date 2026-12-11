@@ -1,5 +1,6 @@
 import 'server-only';
 import type { KycCheckResult, VerificationProvider } from '@paysplit/core';
+import { DemoKycVerificationProvider } from './demo-kyc';
 
 export class DojahVerificationProvider implements VerificationProvider {
   readonly region = 'NG';
@@ -122,9 +123,12 @@ export class DojahVerificationProvider implements VerificationProvider {
   }
 }
 
-export function getVerificationProvider(country: string): VerificationProvider {
-  if (country.toUpperCase() === 'NG' || country.toUpperCase() === 'NIGERIA') {
-    return new DojahVerificationProvider();
+export function getVerificationProvider(country: string): VerificationProvider & { isSimulated?: boolean } {
+  if (country.toUpperCase() !== 'NG' && country.toUpperCase() !== 'NIGERIA') {
+    throw new Error(`Region "${country}" is not supported in PaySplit v1.`);
   }
-  throw new Error(`Region "${country}" is not supported in PaySplit v1.`);
+  if (process.env.KYC_PROVIDER_MODE === 'demo') {
+    return new DemoKycVerificationProvider();
+  }
+  return new DojahVerificationProvider();
 }

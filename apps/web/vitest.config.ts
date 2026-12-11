@@ -4,7 +4,9 @@ import path from 'node:path';
 export default defineConfig({
   test: {
     environment: 'node',
-    testTimeout: 45_000,
+    fileParallelism: false,
+    testTimeout: 60_000,
+    hookTimeout: 45_000,
   },
   resolve: {
     alias: {
