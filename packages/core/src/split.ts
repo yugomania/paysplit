@@ -1,4 +1,4 @@
-import { percentOf } from './money.js';
+import { percentOf } from './money';
 
 export type AllocationMethod = 'FIXED' | 'PERCENTAGE';
 export type DestinationType = 'WALLET' | 'BENEFICIARY';

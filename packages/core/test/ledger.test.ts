@@ -56,6 +56,18 @@ describe('ledger', () => {
     expect(bal(es, 'USER_IN_FLIGHT')).toBe(0n);
   });
 
+  it('post-settlement transfer reversal credits salary from provider clearing', () => {
+    const es = all([
+      postings.salaryReceived('s', U, 1000n),
+      postings.transferHold('h', U, 400n, 10n),
+      postings.transferSettled('t', U, 400n, 10n),
+      postings.transferReversed('rev', U, 400n, 10n),
+    ]);
+    expect(bal(es, 'USER_SALARY')).toBe(1000n);
+    expect(bal(es, 'USER_IN_FLIGHT')).toBe(0n);
+    expect(bal(es, 'PROVIDER_CLEARING')).toBe(1000n);
+  });
+
   it('property: any sequence of valid postings leaves ledger balanced and non-negative', () => {
     fc.assert(
       fc.property(fc.array(fc.bigInt({ min: 1n, max: 1_000n }), { minLength: 1, maxLength: 30 }), (amts) => {

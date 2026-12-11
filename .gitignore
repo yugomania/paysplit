@@ -1,8 +1,12 @@
 node_modules/
 dist/
 .next/
+out/
 coverage/
 *.log
+*.tmp
+tmp/
+temp/
 .env
 .env.*
 !.env.example
@@ -10,3 +14,10 @@ coverage/
 .DS_Store
 *.pem
 *.key
+*.secret*
+playwright-report/
+test-results/
+# Private reference documents that may contain credentials
+PaySplit-Prompt-*.md
+*Role_FullStack*
+*Project_Scope*

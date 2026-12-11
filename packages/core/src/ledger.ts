@@ -36,7 +36,8 @@ export type PostingKind =
   | 'WALLET_TO_SALARY'
   | 'TRANSFER_HOLD'
   | 'TRANSFER_SETTLED'
-  | 'TRANSFER_RELEASED';
+  | 'TRANSFER_RELEASED'
+  | 'TRANSFER_REVERSED';
 
 const sum = (entries: Entry[], dir: Direction) =>
   entries.filter((e) => e.direction === dir).reduce((s, e) => s + e.amount, 0n);
@@ -85,9 +86,13 @@ export const postings = {
   transferSettled(ref: string, userId: string, amount: bigint, fee: bigint): Posting {
     return { reference: ref, kind: 'TRANSFER_SETTLED', entries: [dr(user('USER_IN_FLIGHT', userId), amount + fee), cr(system('PROVIDER_CLEARING'), amount + fee)] };
   },
-  /** Failed or reversed: give the reserved funds back; the original hold stays untouched. */
+  /** Failed before settlement: release hold back to salary; original hold stays untouched. */
   transferReleased(ref: string, userId: string, amount: bigint, fee: bigint): Posting {
     return { reference: ref, kind: 'TRANSFER_RELEASED', entries: [dr(user('USER_IN_FLIGHT', userId), amount + fee), cr(user('USER_SALARY', userId), amount + fee)] };
+  },
+  /** Reversed after settlement: provider returned funds, credit user salary from clearing. */
+  transferReversed(ref: string, userId: string, amount: bigint, fee: bigint): Posting {
+    return { reference: ref, kind: 'TRANSFER_REVERSED', entries: [dr(system('PROVIDER_CLEARING'), amount + fee), cr(user('USER_SALARY', userId), amount + fee)] };
   },
 };
 

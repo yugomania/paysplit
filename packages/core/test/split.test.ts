@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import {
+  add,
   executionStatus,
   formatNaira,
+  money,
   nairaToKobo,
+  parseMinor,
   percentOf,
   percentToBasisPoints,
   planSplit,
+  sub,
   type SplitRule,
 } from '../src/index.js';
 
@@ -29,13 +33,68 @@ describe('money', () => {
     expect(formatNaira(150050n)).toBe('₦1,500.50');
     expect(() => nairaToKobo('1.234')).toThrow();
     expect(() => nairaToKobo('-5')).toThrow();
+    expect(() => nairaToKobo('abc')).toThrow();
+    expect(() => nairaToKobo('')).toThrow();
   });
+
+  it('rejects floating-point and unsafe integer minor amounts', () => {
+    expect(() => parseMinor(10.5)).toThrow();
+    expect(() => parseMinor(Number.NaN)).toThrow();
+    expect(() => parseMinor(Number.MAX_SAFE_INTEGER + 1)).toThrow();
+    expect(() => parseMinor('12.34')).toThrow();
+  });
+
+  it('handles large bigint amounts beyond Number.MAX_SAFE_INTEGER accurately', () => {
+    const huge = 90_000_000_000_000_001n; // > 2^53 - 1
+    const a = money(huge, 'NGN');
+    const b = money(10_000_000_000_000_002n, 'NGN');
+    expect(add(a, b).minor).toBe(100_000_000_000_000_003n);
+    expect(sub(a, b).minor).toBe(79_999_999_999_999_999n);
+    expect(percentOf(huge, 1000)).toBe(9_000_000_000_000_000n);
+  });
+
   it('percent is basis points with floor rounding', () => {
     expect(percentToBasisPoints('10')).toBe(1000);
     expect(percentToBasisPoints('12.5')).toBe(1250);
     expect(percentOf(100n, 3333)).toBe(33n); // floors
     expect(() => percentToBasisPoints('0')).toThrow();
+    expect(() => percentToBasisPoints('-10')).toThrow();
     expect(() => percentToBasisPoints('100.01')).toThrow();
+  });
+});
+
+describe('planSplit — zero, negative, and large amounts', () => {
+  it('rejects negative salary or negative available funds', () => {
+    expect(() => planSplit({ salary: -1n, available: 0n, rules: [] })).toThrow();
+    expect(() => planSplit({ salary: 0n, available: -1n, rules: [] })).toThrow();
+  });
+
+  it('skips zero-value rules and handles zero available funds without over-allocating', () => {
+    const p = planSplit({
+      salary: 0n,
+      available: 0n,
+      rules: [
+        rule({ id: 'zero', value: 0n, priority: 1 }),
+        rule({ id: 'pct', method: 'PERCENTAGE', value: 1000n, priority: 2 }),
+      ],
+    });
+    expect(p.items.map((i) => i.status)).toEqual(['SKIPPED_INVALID', 'SKIPPED_INVALID']);
+    expect(p.totalPlanned).toBe(0n);
+    expect(p.remaining).toBe(0n);
+  });
+
+  it('preserves exact bigint precision on large salary splits', () => {
+    const hugeSalary = 100_000_000_000_000_005n;
+    const p = planSplit({
+      salary: hugeSalary,
+      available: hugeSalary,
+      rules: [
+        rule({ id: 'p1', method: 'PERCENTAGE', value: 3333n, priority: 1 }),
+        rule({ id: 'p2', method: 'FIXED', value: 10_000_000_000_000_000n, priority: 2 }),
+      ],
+    });
+    expect(p.totalPlanned + p.remaining).toBe(hugeSalary);
+    expect(p.totalPlanned <= hugeSalary).toBe(true);
   });
 });
 

@@ -3,8 +3,11 @@
   "private": true,
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
-    "test": "npm run test -w @paysplit/core",
-    "typecheck": "npm run typecheck -w @paysplit/core"
+    "dev": "npm run dev -w @paysplit/web",
+    "build": "npm run build -w @paysplit/web",
+    "lint": "npm run lint -w @paysplit/web",
+    "test": "npm run test -w @paysplit/core && npm run test -w @paysplit/web",
+    "typecheck": "npm run typecheck -w @paysplit/core && npm run typecheck -w @paysplit/web"
   },
   "engines": { "node": ">=20" }
 }

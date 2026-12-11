@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+[allowlist]
+paths = [
+  '''^\.env$''',
+  '''^node_modules/''',
+  '''^apps/web/node_modules/''',
+  '''^packages/core/node_modules/''',
+  '''^apps/web/\.next/'''
+]
