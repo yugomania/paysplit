@@ -1,0 +1,32 @@
+# PaySplit — UI Implementation Plan
+
+> **Status:** Figma design system and screen inventory are now verified against `goGqSzmoFajQ33FICmT7ep`. Full UI implementation awaits your approval to proceed (and completion of the 5 missing reporting/admin backend endpoints below).
+
+---
+
+## 1. Implementation Sequence
+
+### Step 1 — Complete Missing Backend Endpoints (Milestone 3A)
+Before or alongside building the frontend pages, implement and test:
+1. `GET /api/transactions`, `GET /api/transactions/[id]`, `GET /api/transactions/[id]/receipt` (PDF via `pdfkit`) — **FR-22, FR-23**
+2. `GET /api/statements` (CSV & PDF reconciled with `ledger_entries`) — **FR-23**
+3. `GET/PATCH /api/me/notifications` & `GET/PATCH /api/notifications` — **FR-24, CC-01**
+4. `GET /api/me/export` (User JSON export) — **FR-25**
+5. `GET /api/admin/users` (searchable/paginated) & `GET /api/admin/transactions` — **FR-30, FR-31**
+
+### Step 2 — Design System & Shared App Shells (Milestone 3B)
+- Update [tailwind.config.ts](file:///c:/Users/PC/paysplit/apps/web/tailwind.config.ts) & [globals.css](file:///c:/Users/PC/paysplit/apps/web/src/app/globals.css) to the exact Figma tokens (`#33a7f5`, `#131927`, `#f9f9f9`, `#ffffff`, `#e2e3de`, `#589e67`, `#af4b4b`, `Inter` via `next/font/google`).
+- Download required SVG icons/logos from `get_design_context` into `apps/web/public/assets/` (never using temporary Figma URLs at runtime).
+- Build shared primitives using Radix UI + Tailwind: `Button` (Primary/Outline/Textlink/Inactive, Large/Small), `Input`, `Select`, `Modal`, `StatusBadge`, `DataTable`, `AppShell` (desktop sidebar + mobile `390px` bottom nav), and `AdminShell` (`1440px` admin sidebar).
+
+### Step 3 — Customer & Admin Routes (Milestone 3C)
+- **Auth & Onboarding:** `/`, `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password`, `/onboarding/profile`, `/onboarding/kyc` (matching Figma `Authentication` `6101:33312` & `KYC` `6101:33313` + `Setup Checklist` `6113:34493`).
+- **Customer Core:** `/dashboard`, `/salary-account`, `/wallets`, `/wallets/[id]`, `/beneficiaries`, `/beneficiaries/[id]`, `/rules`, `/rules/[id]`, `/splits`, `/splits/[id]`, `/transactions`, `/transactions/[id]`, `/statements`, `/settings`.
+- **Admin Portal:** `/admin/login`, `/admin`, `/admin/users`, `/admin/payin`, `/admin/transactions`, `/admin/settings` (strictly separated via `ADMIN` role layout guard).
+
+---
+
+## 2. Security, States & Responsiveness
+- **Server-side Auth & Role Guards:** Customer routes redirect unauthenticated users to `/login`; Admin routes redirect non-`ADMIN` users to `/admin/login`.
+- **CSRF & Financial Gates:** All mutations use same-origin `fetch(..., { credentials: 'include' })`; pre-KYC users see the Setup Checklist / KYC prompt and disabled financial CTAs backed by server-side `403` enforcement.
+- **States:** Every data view implements skeleton loading, empty states (matching Figma `Empty State` frames like `6279:6835` and `6325:10848`), inline field validation, and safe error banners.
