@@ -11,7 +11,7 @@ import {
   withAdminTx,
 } from './db';
 import { getUserBalances } from './ledger-service';
-import { hepaidProvider } from './providers/hepaid';
+import { HePaidError, hepaidProvider } from './providers/hepaid';
 import { applyTransferOutcome } from './split-service';
 import { drainEmailOutbox } from './providers/email';
 import { logger } from './logger';
@@ -51,6 +51,15 @@ export async function runReconciliation(): Promise<{
       });
       checkedTransfers++;
     } catch (err) {
+      if (err instanceof HePaidError && err.status === 404 && tr.status === 'UNCERTAIN') {
+        await applyTransferOutcome({
+          reference: tr.reference,
+          incomingStatus: 'FAILED',
+          failureReason: 'Transfer not recorded at provider during reconciliation',
+        });
+        checkedTransfers++;
+        continue;
+      }
       logger.warn('transfer_reconcile_error', {
         reference: tr.reference,
         message: err instanceof Error ? err.message : 'Unknown error',

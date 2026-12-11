@@ -131,6 +131,7 @@ export async function executeSplit(input: {
   salaryCreditId: string | null;
   salaryAmountMinor?: bigint;
   trigger: 'AUTOMATIC' | 'MANUAL';
+  idempotencyKey?: string;
 }): Promise<{ executionId: string } | null> {
   const queuedTransfers: Array<{
     transferId: string;
@@ -159,6 +160,15 @@ export async function executeSplit(input: {
         .where(eq(splitExecutions.salaryCreditId, input.salaryCreditId))
         .limit(1);
       if (existingExec) return { executionId: existingExec.id, alreadyExisted: true };
+    }
+
+    if (input.idempotencyKey) {
+      const [existingByKey] = await tx
+        .select({ id: splitExecutions.id })
+        .from(splitExecutions)
+        .where(and(eq(splitExecutions.userId, input.userId), eq(splitExecutions.idempotencyKey, input.idempotencyKey)))
+        .limit(1);
+      if (existingByKey) return { executionId: existingByKey.id, alreadyExisted: true };
     }
 
     const payCycleKey = input.trigger === 'AUTOMATIC' ? currentPayCycleKey(input.userId) : null;
@@ -226,6 +236,7 @@ export async function executeSplit(input: {
         userId: input.userId,
         salaryCreditId: input.salaryCreditId,
         payCycleKey,
+        idempotencyKey: input.idempotencyKey ?? null,
         trigger: input.trigger,
         salaryAmountMinor: salaryBase,
         totalAllocatedMinor: plan.totalPlanned,
@@ -540,6 +551,17 @@ export async function applyTransferOutcome(input: {
         body: `${formatNaira(tr.amountMinor)} was reversed and returned to your salary account.`,
         kind: 'TRANSFER_FAILED',
       });
+      const [u] = await tx.select().from(users).where(eq(users.id, tr.userId)).limit(1);
+      if (u) {
+        await enqueueEmail({
+          dedupeKey: `transfer_rev:${tr.id}`,
+          toEmail: u.email,
+          template: 'TRANSFER_FAILED',
+          subject: `Transfer reversed: ${formatNaira(tr.amountMinor)}`,
+          html: `<p>Hi ${u.firstName},</p><p>Your transfer of <strong>${formatNaira(tr.amountMinor)}</strong> (${tr.reference}) was reversed by the receiving bank and returned to your salary balance.</p>`,
+          text: `Your transfer of ${formatNaira(tr.amountMinor)} (${tr.reference}) was reversed and returned to your salary balance.`,
+        });
+      }
     }
 
     if (tr.executionItemId) {
@@ -549,8 +571,16 @@ export async function applyTransferOutcome(input: {
         .where(eq(splitExecutionItems.id, tr.executionItemId))
         .limit(1);
       if (item) {
+        const [exec] = await tx
+          .select({ salaryAmountMinor: splitExecutions.salaryAmountMinor })
+          .from(splitExecutions)
+          .where(eq(splitExecutions.id, item.executionId))
+          .limit(1);
         const siblings = await tx
-          .select({ status: splitExecutionItems.status })
+          .select({
+            status: splitExecutionItems.status,
+            actualMinor: splitExecutionItems.actualMinor,
+          })
           .from(splitExecutionItems)
           .where(eq(splitExecutionItems.executionId, item.executionId));
         const mapped: ItemOutcome[] = siblings.map((s) =>
@@ -562,9 +592,22 @@ export async function applyTransferOutcome(input: {
                 ? 'FAILED'
                 : 'SKIPPED',
         );
+        const succeededMinor = siblings
+          .filter((s) => s.status === 'SUCCEEDED')
+          .reduce((acc, s) => acc + s.actualMinor, 0n);
+        const committedMinor = siblings
+          .filter((s) => s.status === 'SUCCEEDED' || s.status === 'PENDING' || s.status === 'PLANNED')
+          .reduce((acc, s) => acc + s.actualMinor, 0n);
+        const salaryAmt = exec?.salaryAmountMinor ?? succeededMinor;
+        const remainingMinor = salaryAmt > committedMinor ? salaryAmt - committedMinor : 0n;
+
         await tx
           .update(splitExecutions)
-          .set({ status: executionStatus(mapped) })
+          .set({
+            status: executionStatus(mapped),
+            totalAllocatedMinor: succeededMinor,
+            remainingMinor,
+          })
           .where(eq(splitExecutions.id, item.executionId));
       }
     }

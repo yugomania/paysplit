@@ -37,6 +37,16 @@ export async function POST(req: Request) {
     return Response.json({ received: false }, { status: 400 });
   }
 
+  const key = process.env.HEPAID_SECRET_KEY ?? '';
+  if (event.mode === 'Live' && key.startsWith('hp_test_')) {
+    logger.warn('hepaid_webhook_mode_mismatch', { eventId: event.id, mode: event.mode });
+    return Response.json({ received: true, ignored: 'mode_mismatch' }, { status: 200 });
+  }
+  if (event.mode === 'Test' && key.startsWith('hp_live_')) {
+    logger.warn('hepaid_webhook_mode_mismatch', { eventId: event.id, mode: event.mode });
+    return Response.json({ received: true, ignored: 'mode_mismatch' }, { status: 200 });
+  }
+
   const inserted = await withAdminTx(async (tx) => {
     const res = await tx
       .insert(webhookEvents)
@@ -56,17 +66,27 @@ export async function POST(req: Request) {
   }
 
   try {
-    if (event.type === 'wallet.credited') {
+    if (event.type === 'ping') {
+      return Response.json({ received: true, ping: true }, { status: 200 });
+    } else if (event.type === 'wallet.credited') {
       const txData = (event.data.transaction ?? {}) as {
         id?: string;
         reference?: string;
+        status?: string;
+        currency?: string;
         amountPaid?: number;
         fee?: number;
         feePaidBy?: string;
         sender?: unknown;
       };
       const walletData = (event.data.wallet ?? {}) as { reference?: string };
-      if (walletData.reference && txData.amountPaid) {
+      if (
+        walletData.reference &&
+        txData.amountPaid &&
+        txData.amountPaid > 0 &&
+        (!txData.status || txData.status === 'Succeeded') &&
+        (!txData.currency || txData.currency === 'NGN')
+      ) {
         const [acct] = await withAdminTx((tx) =>
           tx
             .select({ userId: salaryAccounts.userId })
@@ -112,6 +132,9 @@ export async function POST(req: Request) {
       type: event.type,
       message: err instanceof Error ? err.message : 'Unknown error',
     });
+    // Remove dedupe marker so HePaid retry can re-attempt processing
+    await withAdminTx((tx) => tx.delete(webhookEvents).where(eq(webhookEvents.eventId, event.id))).catch(() => {});
+    return Response.json({ received: false, retryable: true }, { status: 500 });
   }
 
   return Response.json({ received: true }, { status: 200 });

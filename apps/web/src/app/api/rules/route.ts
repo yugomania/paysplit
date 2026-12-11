@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import { nairaToKobo, percentToBasisPoints } from '@paysplit/core';
 import { beneficiaries, goalWallets, splitRules, withTenantTx } from '@/server/db';
 import { assertCsrf, requireVerifiedUser, writeAuditLog } from '@/server/auth';
@@ -23,7 +23,8 @@ export async function GET() {
       tx
         .select()
         .from(splitRules)
-        .where(and(eq(splitRules.userId, user.id), ne(splitRules.status, 'DELETED'))),
+        .where(and(eq(splitRules.userId, user.id), ne(splitRules.status, 'DELETED')))
+        .orderBy(asc(splitRules.priority), asc(splitRules.createdAt)),
     );
     return jsonOk(
       rows.map((r) => ({
@@ -65,14 +66,14 @@ export async function POST(req: Request) {
         const [w] = await tx
           .select({ id: goalWallets.id })
           .from(goalWallets)
-          .where(and(eq(goalWallets.id, body.destinationId), eq(goalWallets.userId, user.id)))
+          .where(and(eq(goalWallets.id, body.destinationId), eq(goalWallets.userId, user.id), isNull(goalWallets.deletedAt)))
           .limit(1);
         if (!w) throw new AppError(404, 'not_found', 'Wallet not found.');
       } else {
         const [b] = await tx
           .select({ id: beneficiaries.id })
           .from(beneficiaries)
-          .where(and(eq(beneficiaries.id, body.destinationId), eq(beneficiaries.userId, user.id)))
+          .where(and(eq(beneficiaries.id, body.destinationId), eq(beneficiaries.userId, user.id), isNull(beneficiaries.deletedAt)))
           .limit(1);
         if (!b) throw new AppError(404, 'not_found', 'Beneficiary not found.');
       }

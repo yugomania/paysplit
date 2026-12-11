@@ -97,6 +97,35 @@ export async function getUserBalances(tx: DbTx | typeof db, userId: string): Pro
   return { salaryAvailableMinor, inFlightMinor, totalWalletsMinor, walletBalances };
 }
 
+export async function getWalletStats(
+  tx: DbTx | typeof db,
+  userId: string,
+): Promise<Record<string, { totalAllocatedMinor: bigint; totalMovedToSalaryMinor: bigint; availableMinor: bigint }>> {
+  const rows = await tx
+    .select({
+      subId: ledgerAccounts.subId,
+      debits: sql<string>`COALESCE(SUM(CASE WHEN ${ledgerEntries.direction} = 'DEBIT' THEN ${ledgerEntries.amount} ELSE 0 END), 0)`,
+      credits: sql<string>`COALESCE(SUM(CASE WHEN ${ledgerEntries.direction} = 'CREDIT' THEN ${ledgerEntries.amount} ELSE 0 END), 0)`,
+    })
+    .from(ledgerAccounts)
+    .leftJoin(ledgerEntries, eq(ledgerEntries.accountId, ledgerAccounts.id))
+    .where(and(eq(ledgerAccounts.userId, userId), eq(ledgerAccounts.kind, 'USER_WALLET')))
+    .groupBy(ledgerAccounts.id, ledgerAccounts.subId);
+
+  const stats: Record<string, { totalAllocatedMinor: bigint; totalMovedToSalaryMinor: bigint; availableMinor: bigint }> = {};
+  for (const r of rows) {
+    if (!r.subId) continue;
+    const totalAllocatedMinor = BigInt(r.credits);
+    const totalMovedToSalaryMinor = BigInt(r.debits);
+    stats[r.subId] = {
+      totalAllocatedMinor,
+      totalMovedToSalaryMinor,
+      availableMinor: totalAllocatedMinor - totalMovedToSalaryMinor,
+    };
+  }
+  return stats;
+}
+
 export async function postLedgerTransaction(
   tx: DbTx,
   posting: Posting,

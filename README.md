@@ -3,7 +3,14 @@
 Automated salary-splitting fintech application (Nigeria / `NGN`) built with Next.js App Router, TypeScript, Tailwind CSS, Radix UI, Drizzle ORM, Neon PostgreSQL, and a provider-independent `@paysplit/core` financial domain package.
 
 ## Repository Status
-**Current stage:** Secure Project Foundation (Milestone 1). Core financial domain, Drizzle schema & SQL migrations, least-privilege DB roles/RLS, security headers/CSP, redacting logger, `/api/health`, and CI security checks are in place. Authentication, KYC, payment routes, and UI screens will be built in subsequent milestones.
+**Current stage:** Core Financial Backend, Payments & Salary Split Execution (Prompt 05). Double-entry ledger, Neon PostgreSQL least-privilege runtime (`paysplit_runtime`) + RLS, authentication, Demo/Dojah KYC, HePaid wallet provisioning, Wallets, Beneficiaries, Split Rules, automatic & manual split execution, signed webhooks, reconciliation, and Admin sandbox pay-in APIs are implemented and tested. UI implementation is paused awaiting the Figma PDF reference.
+
+## Payment Provider & Sandbox Setup (HePaid)
+- **Base URL (Test):** `https://hepaid-be-dev-14573850302.europe-west1.run.app/v1` (`HEPAID_BASE_URL`)
+- **Required Env Vars:** `HEPAID_BASE_URL`, `HEPAID_SECRET_KEY` (`hp_test_sk_...`), `HEPAID_WEBHOOK_SECRET` (`whsec_...`)
+- **Webhook Endpoint:** `POST /api/webhooks/hepaid` (verifies `HePaid-Signature: t=...,v1=...` over raw body, enforces mode isolation, deduplicates via `webhook_events`, and handles `wallet.credited`, `transfer.succeeded`, `transfer.failed`, `transfer.reversed`, and `ping`).
+- **Admin Sandbox Pay-In (`FR-32`):** Authenticated admins use `GET/POST /api/admin/payin` to inspect eligible users (`emailVerifiedAt` + `APPROVED` KYC + `ACTIVE` salary account) and initiate sandbox salary credits via `POST /v1/wallets/{wallet}/credits`, exercising the same `confirmSalaryCredit` + `executeSplit` ledger flow.
+- **Known Limitations:** Live ZeptoMail SMTP delivery and live Dojah KYC verification remain unverified until authorized sandbox credentials are supplied (`KYC_PROVIDER_MODE=demo` provides deterministic synthetic KYC that is hard-blocked under `hp_live_*` keys). `HEPAID_WEBHOOK_SECRET` must be configured in the HePaid Console once the public HTTPS URL is deployed.
 
 ## Quick Start
 

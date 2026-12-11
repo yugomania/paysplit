@@ -1,9 +1,10 @@
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { nextExpectedDate } from '@paysplit/core';
-import { kycProfiles, kycSecrets, salaryAccounts, withTenantTx } from '@/server/db';
+import { kycProfiles, kycSecrets, salaryAccounts, salaryCredits, withTenantTx } from '@/server/db';
 import { decryptSecret } from '@/server/crypto';
 import { assertCsrf, requireKycApprovedUser, requireVerifiedUser, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk } from '@/server/http';
+import { getUserBalances } from '@/server/ledger-service';
 import { hepaidProvider } from '@/server/providers/hepaid';
 
 export const runtime = 'nodejs';
@@ -11,13 +12,47 @@ export const runtime = 'nodejs';
 export async function GET() {
   try {
     const user = await requireVerifiedUser();
-    const [acct] = await withTenantTx(user.id, (tx) =>
+    let [acct] = await withTenantTx(user.id, (tx) =>
       tx.select().from(salaryAccounts).where(eq(salaryAccounts.userId, user.id)).limit(1),
     );
 
     if (!acct) {
       return jsonOk(null);
     }
+
+    if (acct.status === 'PENDING') {
+      try {
+        const snap = await hepaidProvider.getWallet(acct.providerWalletRef);
+        if (snap.status !== acct.status || snap.accounts.length > 0) {
+          const [updated] = await withTenantTx(user.id, (tx) =>
+            tx
+              .update(salaryAccounts)
+              .set({
+                status: snap.status,
+                accounts: snap.accounts,
+                providerWalletId: snap.providerWalletId,
+                updatedAt: new Date(),
+              })
+              .where(eq(salaryAccounts.id, acct!.id))
+              .returning(),
+          );
+          if (updated) acct = updated;
+        }
+      } catch {
+        // Keep stored PENDING state if provider poll fails transiently
+      }
+    }
+
+    const { balances, lastCredit } = await withTenantTx(user.id, async (tx) => {
+      const b = await getUserBalances(tx, user.id);
+      const [c] = await tx
+        .select()
+        .from(salaryCredits)
+        .where(eq(salaryCredits.userId, user.id))
+        .orderBy(desc(salaryCredits.createdAt))
+        .limit(1);
+      return { balances: b, lastCredit: c ?? null };
+    });
 
     return jsonOk({
       id: acct.id,
@@ -28,6 +63,17 @@ export async function GET() {
       expectedDayOfMonth: acct.expectedDayOfMonth,
       nextExpectedDate: acct.expectedDayOfMonth
         ? nextExpectedDate(new Date(), acct.expectedDayOfMonth).toISOString()
+        : null,
+      salaryAvailableMinor: balances.salaryAvailableMinor.toString(),
+      inFlightMinor: balances.inFlightMinor.toString(),
+      lastConfirmedSalary: lastCredit
+        ? {
+            id: lastCredit.id,
+            amountMinor: lastCredit.amountMinor.toString(),
+            netMinor: lastCredit.netMinor.toString(),
+            status: lastCredit.status,
+            receivedAt: lastCredit.createdAt,
+          }
         : null,
       failureReason: acct.failureReason,
       createdAt: acct.createdAt,

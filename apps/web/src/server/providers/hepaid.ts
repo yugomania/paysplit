@@ -114,6 +114,25 @@ export class HePaidPaymentProvider implements PaymentProvider {
     };
   }
 
+  async getProduct(): Promise<{
+    productId: string;
+    productName: string;
+    organizationId: string;
+    organizationName: string;
+    mode: 'Test' | 'Live';
+    keyKind: 'Secret' | 'Public';
+  }> {
+    return this.request('GET', '/product');
+  }
+
+  async getBalances(): Promise<Array<{ currency: string; mode: string; available: number; inTransit: number }>> {
+    return this.request('GET', '/balances');
+  }
+
+  async getWalletCredit(reference: string): Promise<{ id: string; reference: string; amount: number; currency: string; status?: string }> {
+    return this.request('GET', `/wallets/credits/${encodeURIComponent(reference)}`);
+  }
+
   async createSalaryWallet(input: {
     reference: string;
     userId: string;
@@ -230,7 +249,8 @@ export class HePaidPaymentProvider implements PaymentProvider {
   }
 
   verifyWebhookSignature(rawBody: Buffer, signatureHeader: string): boolean {
-    if (!this.webhookSecret || !signatureHeader) return false;
+    const secret = process.env.HEPAID_WEBHOOK_SECRET ?? this.webhookSecret;
+    if (!secret || !signatureHeader) return false;
     const parts = Object.fromEntries(signatureHeader.split(',').map((p) => p.split('=')));
     const t = parts.t;
     const v1 = parts.v1;
@@ -240,7 +260,7 @@ export class HePaidPaymentProvider implements PaymentProvider {
     if (ageSec > 300) return false;
 
     const expected = crypto
-      .createHmac('sha256', this.webhookSecret)
+      .createHmac('sha256', secret)
       .update(`${t}.`)
       .update(rawBody)
       .digest('hex');

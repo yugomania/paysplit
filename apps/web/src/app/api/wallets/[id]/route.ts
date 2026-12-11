@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { nairaToKobo } from '@paysplit/core';
-import { goalWallets, ledgerTransactions, splitRules, withTenantTx } from '@/server/db';
+import { goalWallets, ledgerTransactions, splitExecutionItems, splitRules, withTenantTx } from '@/server/db';
 import { assertCsrf, requireVerifiedUser, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
-import { getUserBalances } from '@/server/ledger-service';
+import { getUserBalances, getWalletStats } from '@/server/ledger-service';
 
 export const runtime = 'nodejs';
 
@@ -28,8 +28,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         .limit(1);
       if (!wallet) return null;
 
-      const balances = await getUserBalances(tx, user.id);
-      const balanceMinor = balances.walletBalances[wallet.id] ?? 0n;
+      const statsMap = await getWalletStats(tx, user.id);
+      const stats = statsMap[wallet.id] ?? { totalAllocatedMinor: 0n, totalMovedToSalaryMinor: 0n, availableMinor: 0n };
+      const balanceMinor = stats.availableMinor;
+      const targetProgressPercent =
+        wallet.targetMinor && wallet.targetMinor > 0n
+          ? Math.max(0, Math.min(100, Number((balanceMinor * 10000n) / wallet.targetMinor) / 100))
+          : null;
 
       const [linkedRule] = await tx
         .select()
@@ -43,17 +48,17 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         )
         .limit(1);
 
-      const recentTxns = await tx
+      const walletTxns = await tx
         .select()
         .from(ledgerTransactions)
-        .where(eq(ledgerTransactions.userId, user.id))
+        .where(
+          and(
+            eq(ledgerTransactions.userId, user.id),
+            sql`${ledgerTransactions.metadata}->>'walletId' = ${wallet.id}`,
+          ),
+        )
         .orderBy(desc(ledgerTransactions.createdAt))
         .limit(20);
-
-      const walletTxns = recentTxns.filter((t) => {
-        const meta = (t.metadata ?? {}) as { walletId?: string };
-        return meta.walletId === wallet.id;
-      });
 
       return {
         wallet: {
@@ -64,6 +69,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
           description: wallet.description,
           currency: wallet.currency,
           balanceMinor: balanceMinor.toString(),
+          availableMinor: balanceMinor.toString(),
+          pendingMinor: '0',
+          totalAllocatedMinor: stats.totalAllocatedMinor.toString(),
+          totalMovedToSalaryMinor: stats.totalMovedToSalaryMinor.toString(),
+          targetProgressPercent,
           createdAt: wallet.createdAt,
         },
         linkedRule: linkedRule
@@ -76,7 +86,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
               status: linkedRule.status,
             }
           : null,
-        recentActivity: walletTxns.slice(0, 10),
+        recentActivity: walletTxns,
       };
     });
 
@@ -154,6 +164,21 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
       const bal = balances.walletBalances[wallet.id] ?? 0n;
       if (bal > 0n) {
         throw new AppError(409, 'wallet_non_zero_balance', 'Move funds back to your salary account before deleting this wallet.');
+      }
+
+      const [pendingItem] = await tx
+        .select({ id: splitExecutionItems.id })
+        .from(splitExecutionItems)
+        .where(
+          and(
+            eq(splitExecutionItems.destinationType, 'WALLET'),
+            eq(splitExecutionItems.destinationId, wallet.id),
+            inArray(splitExecutionItems.status, ['PENDING', 'PLANNED']),
+          ),
+        )
+        .limit(1);
+      if (pendingItem) {
+        throw new AppError(409, 'wallet_pending_transactions', 'Cannot delete a wallet with pending split transactions.');
       }
 
       await tx.update(goalWallets).set({ deletedAt: new Date() }).where(eq(goalWallets.id, id));

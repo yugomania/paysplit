@@ -251,6 +251,7 @@ export const splitExecutions = pgTable(
       .references(() => salaryCredits.id),
     /** Monthly pay-cycle key (`userId:YYYY-MM`) for automatic runs, separate from provider credit ref. */
     payCycleKey: text('pay_cycle_key'),
+    idempotencyKey: text('idempotency_key').unique(),
     trigger: splitTriggerEnum('trigger').notNull(),
     salaryAmountMinor: bigint('salary_amount_minor', { mode: 'bigint' }).notNull(),
     totalAllocatedMinor: bigint('total_allocated_minor', { mode: 'bigint' }).notNull().default(sql`0`),

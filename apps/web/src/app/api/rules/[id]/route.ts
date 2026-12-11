@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import { nairaToKobo, percentToBasisPoints } from '@paysplit/core';
-import { splitRules, withTenantTx } from '@/server/db';
+import { splitExecutionItems, splitExecutions, splitRules, withTenantTx } from '@/server/db';
 import { assertCsrf, requireVerifiedUser, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
 
@@ -20,14 +20,35 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     const user = await requireVerifiedUser();
     const { id } = await ctx.params;
 
-    const [rule] = await withTenantTx(user.id, (tx) =>
-      tx
+    const data = await withTenantTx(user.id, async (tx) => {
+      const [rule] = await tx
         .select()
         .from(splitRules)
         .where(and(eq(splitRules.id, id), eq(splitRules.userId, user.id), ne(splitRules.status, 'DELETED')))
-        .limit(1),
-    );
-    if (!rule) throw new AppError(404, 'not_found', 'Split rule not found.');
+        .limit(1);
+      if (!rule) return null;
+
+      const history = await tx
+        .select({
+          id: splitExecutionItems.id,
+          executionId: splitExecutionItems.executionId,
+          trigger: splitExecutions.trigger,
+          requestedMinor: splitExecutionItems.requestedMinor,
+          actualMinor: splitExecutionItems.actualMinor,
+          status: splitExecutionItems.status,
+          reason: splitExecutionItems.reason,
+          createdAt: splitExecutionItems.createdAt,
+        })
+        .from(splitExecutionItems)
+        .innerJoin(splitExecutions, eq(splitExecutionItems.executionId, splitExecutions.id))
+        .where(eq(splitExecutionItems.ruleId, rule.id))
+        .orderBy(desc(splitExecutionItems.createdAt))
+        .limit(20);
+
+      return { rule, history };
+    });
+    if (!data) throw new AppError(404, 'not_found', 'Split rule not found.');
+    const { rule, history } = data;
 
     return jsonOk({
       id: rule.id,
@@ -39,6 +60,16 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       priority: rule.priority,
       status: rule.status,
       createdAt: rule.createdAt,
+      executionHistory: history.map((h) => ({
+        id: h.id,
+        executionId: h.executionId,
+        trigger: h.trigger,
+        requestedMinor: h.requestedMinor.toString(),
+        actualMinor: h.actualMinor.toString(),
+        status: h.status,
+        reason: h.reason,
+        createdAt: h.createdAt,
+      })),
     });
   } catch (err) {
     return jsonError(err);
