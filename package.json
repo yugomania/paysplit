@@ -1,0 +1,10 @@
+{
+  "name": "paysplit",
+  "private": true,
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "test": "npm run test -w @paysplit/core",
+    "typecheck": "npm run typecheck -w @paysplit/core"
+  },
+  "engines": { "node": ">=20" }
+}
