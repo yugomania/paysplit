@@ -4,6 +4,7 @@ import { assertCsrf, requireVerifiedUser, writeAuditLog } from '@/server/auth';
 import { webhookEvents, withAdminTx } from '@/server/db';
 import { AppError, jsonError, jsonOk } from '@/server/http';
 import { paystackProvider } from '@/server/providers/paystack';
+import { getPublicEnv } from '@/lib/public-env';
 
 export const runtime = 'nodejs';
 
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
     const user = await requireVerifiedUser();
 
     const reference = `ps_devchk_${crypto.randomUUID().slice(0, 12)}`;
-    const appOrigin = (process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000').replace(/\/$/, '');
+    const appOrigin = getPublicEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, '');
     const callbackUrl = `${appOrigin}/dev/paystack-test?reference=${encodeURIComponent(reference)}`;
 
     const init = await paystackProvider.initializeTransaction({

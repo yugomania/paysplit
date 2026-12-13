@@ -30,6 +30,7 @@ import {
   getAppEnv,
   isSandboxSimulationEnabled,
 } from '../src/server/sandbox-config';
+import { getPublicEnv } from '../src/lib/public-env';
 import { GET as tickGet } from '../src/app/api/internal/tick/route';
 import { POST as salaryPost } from '../src/app/api/salary-account/route';
 import { POST as loginPost } from '../src/app/api/auth/login/route';
@@ -47,7 +48,7 @@ let userId = '';
 const savedEnv = { ...process.env };
 
 function restoreEnv() {
-  for (const key of ['NODE_ENV', 'APP_ENV', 'SANDBOX_SIMULATION_ENABLED', 'HEPAID_SECRET_KEY', 'PAYSTACK_SECRET_KEY', 'PAYSTACK_PUBLIC_KEY']) {
+  for (const key of ['NODE_ENV', 'APP_ENV', 'SANDBOX_SIMULATION_ENABLED', 'HEPAID_SECRET_KEY', 'PAYSTACK_SECRET_KEY', 'PAYSTACK_PUBLIC_KEY', 'NEXT_PUBLIC_APP_URL', 'VERCEL_PROJECT_PRODUCTION_URL']) {
     if (savedEnv[key] === undefined) delete process.env[key];
     else process.env[key] = savedEnv[key];
   }
@@ -117,6 +118,19 @@ describe('Prompt 08I Phase B: Assessment Sandbox Configuration Matrix', () => {
     process.env.PAYSTACK_SECRET_KEY = 'sk_test_ok';
     process.env.HEPAID_SECRET_KEY = 'hp_live_forbidden';
     expect(() => isSandboxSimulationEnabled()).toThrow(/Live payment credentials are prohibited/);
+  });
+
+  it('derives public origin from VERCEL_PROJECT_PRODUCTION_URL when NEXT_PUBLIC_APP_URL is unset and preserves localhost locally', () => {
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    expect(getPublicEnv().NEXT_PUBLIC_APP_URL).toBe('http://localhost:3000');
+
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'paysplit-sandbox.vercel.app';
+    expect(getPublicEnv().NEXT_PUBLIC_APP_URL).toBe('https://paysplit-sandbox.vercel.app');
+
+    process.env.NEXT_PUBLIC_APP_URL = 'https://custom.paysplit.test';
+    expect(getPublicEnv().NEXT_PUBLIC_APP_URL).toBe('https://custom.paysplit.test');
+    delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
   });
 });
 

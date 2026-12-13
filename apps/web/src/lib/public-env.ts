@@ -5,7 +5,15 @@ const PublicEnvSchema = z.object({
 });
 
 export function getPublicEnv() {
+  const explicit = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const vercelProdHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  const resolved =
+    explicit ||
+    (vercelProdHost
+      ? `https://${vercelProdHost.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`
+      : 'http://localhost:3000');
+
   return PublicEnvSchema.parse({
-    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000',
+    NEXT_PUBLIC_APP_URL: resolved,
   });
 }

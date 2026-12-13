@@ -15,6 +15,7 @@ import { assertCsrf, requireAdmin, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
 import { paystackProvider } from '@/server/providers/paystack';
 import { assertPaystackSimulationEnabled } from '@/server/sandbox-config';
+import { getPublicEnv } from '@/lib/public-env';
 
 export const runtime = 'nodejs';
 
@@ -199,7 +200,7 @@ export async function POST(req: Request) {
       return row!;
     });
 
-    const appOrigin = (process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000').replace(/\/$/, '');
+    const appOrigin = getPublicEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, '');
     const callbackUrl = `${appOrigin}/admin/payin?simRef=${encodeURIComponent(reference)}`;
 
     let init: { authorizationUrl: string; accessCode: string; reference: string };
