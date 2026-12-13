@@ -9,7 +9,7 @@ Automated salary-splitting fintech application (Nigeria / `NGN`) built with Next
   - **PDF & CSV Tool Choices:** `pdfkit` (`serverExternalPackages`) generates receipts and statements in pure Node.js on Vercel Hobby without headless Chromium or paid PDF APIs; CSV export uses an in-house RFC 4180 serializer with `=`, `+`, `-`, `@`, `\t`, `\r` prefix neutralization.
 
 ## Repository Status
-**Current stage:** Core Financial Backend, Payments & Salary Split Execution (Prompt 05). Double-entry ledger, Neon PostgreSQL least-privilege runtime (`paysplit_runtime`) + RLS, authentication, Demo/Dojah KYC, HePaid wallet provisioning, Wallets, Beneficiaries, Split Rules, automatic & manual split execution, signed webhooks, reconciliation, and Admin sandbox pay-in APIs are implemented and tested. UI implementation is paused awaiting the Figma PDF reference.
+**Current stage:** Full-Stack Integration, Password Recovery, Security & Admin Management Complete (Prompt 08G). Double-entry ledger, Neon PostgreSQL least-privilege runtime (`paysplit_runtime`) + RLS, customer & admin authentication + password recovery, Dojah/Demo KYC, HePaid & Paystack sandbox integrations, dev-only Beneficiary transfer simulator, Wallets, Beneficiaries, Split Rules, automatic & manual split execution, reporting/statements, and Figma-aligned UI are implemented and verified.
 
 ## Payment Provider & Sandbox Setup (HePaid)
 - **Base URL (Test):** `https://hepaid-be-dev-14573850302.europe-west1.run.app/v1` (`HEPAID_BASE_URL`)

@@ -28,12 +28,12 @@ function ResetPasswordForm() {
     }
     setLoading(true);
     try {
-      await apiFetch('/api/auth/reset-password', {
+      const res = await apiFetch<{ reset: boolean; role?: 'USER' | 'ADMIN' }>('/api/auth/reset-password', {
         method: 'POST',
-        body: JSON.stringify({ token, newPassword, confirmPassword }),
+        body: JSON.stringify({ token, password: newPassword, confirmPassword }),
       });
       toast('success', 'Password updated! Please sign in with your new password.');
-      router.push('/login');
+      router.push(res.role === 'ADMIN' ? '/admin/login' : '/login');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reset password');
     } finally {

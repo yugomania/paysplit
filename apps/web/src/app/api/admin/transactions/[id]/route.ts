@@ -94,6 +94,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
             ruleId: i.ruleId,
             ruleName: i.ruleNameSnapshot,
             ruleMethod: rule?.method ?? null,
+            ruleValue: rule ? rule.value.toString() : null,
+            ruleStatus: rule?.status ?? null,
             destinationType: i.destinationType,
             destinationId: i.destinationId,
             destinationLabel: i.destinationLabelSnapshot,

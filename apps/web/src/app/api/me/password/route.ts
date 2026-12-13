@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
-import { db, users } from '@/server/db';
+import { db, notifications, users, withAdminTx } from '@/server/db';
 import { hashPassword, verifyPassword } from '@/server/crypto';
 import { assertCsrf, requireUser, revokeAllUserSessions, rotateSession, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
@@ -39,6 +39,15 @@ export async function POST(req: Request) {
     await db.update(users).set({ passwordHash: nextHash, updatedAt: new Date() }).where(eq(users.id, u.id));
     await revokeAllUserSessions(u.id);
     await rotateSession(u.id);
+
+    await withAdminTx((tx) =>
+      tx.insert(notifications).values({
+        userId: u.id,
+        kind: 'SECURITY_ALERT',
+        title: 'Password changed',
+        body: 'Your PaySplit password was changed and other active sessions were signed out.',
+      }),
+    );
 
     await enqueueEmail({
       dedupeKey: `pw_change:${u.id}:${Math.floor(Date.now() / 1000)}`,

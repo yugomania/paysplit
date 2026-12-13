@@ -110,7 +110,8 @@ function SettingsContent() {
             <h2 className="text-base font-semibold text-ink">Verification & Salary Account</h2>
             <p className="text-xs text-ink-muted">{user.email}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={user.emailVerified ? 'EMAIL_VERIFIED' : 'UNVERIFIED'} />
             <StatusBadge status={user.kycStatus} />
             <Link href="/salary-account">
               <Button size="sm" variant="outline">
@@ -191,7 +192,17 @@ function SettingsContent() {
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
           />
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={async () => {
+                await apiFetch('/api/auth/logout', { method: 'POST', body: JSON.stringify({}) }).catch(() => {});
+                window.location.href = '/login';
+              }}
+            >
+              Sign out
+            </Button>
             <Button type="submit" loading={savingPw}>
               Update Password
             </Button>

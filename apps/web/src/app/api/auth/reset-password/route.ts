@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { and, eq, gt, isNull } from 'drizzle-orm';
-import { db, emailTokens, sessions, users } from '@/server/db';
+import { db, emailTokens, notifications, sessions, users, withAdminTx } from '@/server/db';
 import { hashPassword, sha256Hex } from '@/server/crypto';
 import { checkRateLimit, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
@@ -68,6 +68,14 @@ export async function POST(req: Request) {
 
     const [u] = await db.select().from(users).where(eq(users.id, row.userId)).limit(1);
     if (u) {
+      await withAdminTx((tx) =>
+        tx.insert(notifications).values({
+          userId: u.id,
+          kind: 'SECURITY_ALERT',
+          title: 'Password reset completed',
+          body: 'Your PaySplit password was reset and all previous sessions were signed out.',
+        }),
+      );
       await enqueueEmail({
         dedupeKey: `pw_changed:${u.id}:${row.id}`,
         toEmail: u.email,
@@ -80,7 +88,7 @@ export async function POST(req: Request) {
     }
 
     await writeAuditLog({ actorUserId: row.userId, action: 'PASSWORD_RESET_COMPLETED', targetType: 'user', targetId: row.userId });
-    return jsonOk({ reset: true });
+    return jsonOk({ reset: true, role: u?.role ?? 'USER' });
   } catch (err) {
     return jsonError(err);
   }

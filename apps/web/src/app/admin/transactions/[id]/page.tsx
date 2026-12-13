@@ -16,6 +16,9 @@ interface AdminTxDetailDto {
   items: Array<{
     id: string;
     ruleName: string;
+    ruleMethod: string | null;
+    ruleValue: string | null;
+    ruleStatus: string | null;
     destinationType: string;
     destinationLabel: string;
     destinationMaskedDetail: string | null;
@@ -109,7 +112,11 @@ function AdminTransactionDetailContent() {
                     P{item.priority} · {item.ruleName} → {item.destinationLabel}
                   </p>
                   <p className="text-xs text-ink-subtle">
-                    {item.destinationMaskedDetail ?? item.destinationType} · Requested {formatKobo(item.requestedMinor)}
+                    {item.destinationMaskedDetail ?? item.destinationType}
+                    {item.ruleMethod && item.ruleValue
+                      ? ` · Rule: ${item.ruleMethod === 'FIXED' ? formatKobo(item.ruleValue) : `${Number(item.ruleValue) / 100}%`}${item.ruleStatus ? ` (${item.ruleStatus})` : ''}`
+                      : ''}
+                    {' '}· Requested {formatKobo(item.requestedMinor)}
                     {item.transfer ? ` · Transfer ${item.transfer.reference}` : ''}
                   </p>
                   {item.reason && <p className="text-xs text-danger">{item.reason}</p>}

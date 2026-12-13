@@ -88,7 +88,17 @@ function AdminSettingsContent() {
           <PasswordInput label="Current password" required value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
           <PasswordInput label="New password" required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
           <PasswordInput label="Confirm new password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={async () => {
+                await apiFetch('/api/auth/logout', { method: 'POST', body: JSON.stringify({}) }).catch(() => {});
+                window.location.href = '/admin/login';
+              }}
+            >
+              Sign out
+            </Button>
             <Button type="submit" loading={savingPw}>
               Update Password
             </Button>

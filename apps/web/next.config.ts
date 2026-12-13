@@ -18,6 +18,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: '/(reset-password|admin/reset-password)',
+        headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+      },
+      {
         source: '/(.*)',
         headers: [
           { key: 'Content-Security-Policy', value: csp },

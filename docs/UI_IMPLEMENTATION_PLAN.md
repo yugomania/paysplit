@@ -1,6 +1,6 @@
 # PaySplit — UI Implementation Plan
 
-> **Status:** Figma design system and screen inventory are now verified against `goGqSzmoFajQ33FICmT7ep`. Full UI implementation awaits your approval to proceed (and completion of the 5 missing reporting/admin backend endpoints below).
+> **Status:** Figma design system and screen inventory are verified against `goGqSzmoFajQ33FICmT7ep`, and all Milestone 3A–3C + Prompt 08B–08G customer and administrator routes are implemented and verified.
 
 ---
 
@@ -22,7 +22,7 @@ All Milestone 3A reporting, statement, notification, and admin inspection APIs a
 ### Step 3 — Customer & Admin Routes (Milestone 3C)
 - **Auth & Onboarding:** `/`, `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password`, `/onboarding/profile`, `/onboarding/kyc` (matching Figma `Authentication` `6101:33312` & `KYC` `6101:33313` + `Setup Checklist` `6113:34493`).
 - **Customer Core:** `/dashboard`, `/salary-account`, `/wallets`, `/wallets/[id]`, `/beneficiaries`, `/beneficiaries/[id]`, `/rules`, `/rules/[id]`, `/splits`, `/splits/[id]`, `/transactions`, `/transactions/[id]`, `/statements`, `/settings`.
-- **Admin Portal:** `/admin/login`, `/admin`, `/admin/users`, `/admin/payin`, `/admin/transactions`, `/admin/settings` (strictly separated via `ADMIN` role layout guard).
+- **Admin Portal:** `/admin/login`, `/admin/forgot-password`, `/admin/reset-password`, `/admin`, `/admin/users`, `/admin/users/[id]`, `/admin/payin`, `/admin/transactions`, `/admin/transactions/[id]`, `/admin/settings` (strictly separated via `ADMIN` role layout guard).
 
 ---
 

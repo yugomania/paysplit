@@ -55,7 +55,7 @@ export default function AdminLoginPage() {
         <Input label="Admin email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <PasswordInput label="Password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         <div className="flex justify-end">
-          <Link href="/forgot-password" className="text-xs font-medium text-brand-600 hover:underline">
+          <Link href="/admin/forgot-password" className="text-xs font-medium text-brand-600 hover:underline">
             Forgot password?
           </Link>
         </div>
