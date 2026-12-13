@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { TransferResult } from '@paysplit/core';
+import { isSandboxSimulationEnabled } from '../sandbox-config';
 
 export interface SyntheticBeneficiaryFixture {
   bankCode: string;
@@ -61,10 +62,7 @@ export const SYNTHETIC_BENEFICIARY_FIXTURES: SyntheticBeneficiaryFixture[] = [
 ];
 
 export function isDevBeneficiarySimulatorEnabled(): boolean {
-  if (process.env.NODE_ENV === 'production') return false;
-  if (process.env.HEPAID_SECRET_KEY?.startsWith('hp_live_')) return false;
-  if (process.env.PAYSTACK_SECRET_KEY?.startsWith('sk_live_')) return false;
-  return true;
+  return isSandboxSimulationEnabled();
 }
 
 export function resolveSyntheticBeneficiaryFixture(

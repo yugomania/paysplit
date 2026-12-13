@@ -2,6 +2,7 @@ import 'server-only';
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { formatNaira } from '@paysplit/core';
 import {
+  emailTokens,
   kycSecrets,
   reconciliationFindings,
   reconciliationRuns,
@@ -137,29 +138,65 @@ export async function runReconciliation(): Promise<{
   return { runId, checkedWallets, checkedTransfers, mismatchCount: findings.length };
 }
 
+let tickInFlight = false;
+
 export async function runScheduledTick(): Promise<{
+  skipped?: boolean;
   email: { sent: number; failed: number };
-  reconciliation: { runId: string; checkedWallets: number; checkedTransfers: number; mismatchCount: number };
+  reconciliation: { runId: string; checkedWallets: number; checkedTransfers: number; mismatchCount: number } | null;
   purgedSecrets: number;
   purgedSessions: number;
+  purgedTokens: number;
 }> {
-  const email = await drainEmailOutbox(15);
-  const reconciliation = await runReconciliation();
+  if (tickInFlight) {
+    logger.warn('scheduled_tick_skipped_concurrent');
+    return {
+      skipped: true,
+      email: { sent: 0, failed: 0 },
+      reconciliation: null,
+      purgedSecrets: 0,
+      purgedSessions: 0,
+      purgedTokens: 0,
+    };
+  }
 
-  const oneDayAgo = new Date(Date.now() - 1000 * 60 * 60 * 24);
-  const now = new Date();
+  tickInFlight = true;
+  try {
+    const email = await drainEmailOutbox(15);
+    const reconciliation = await runReconciliation();
 
-  const { purgedSecrets, purgedSessions } = await withAdminTx(async (tx) => {
-    const sec = await tx
-      .delete(kycSecrets)
-      .where(lt(kycSecrets.createdAt, oneDayAgo))
-      .returning({ userId: kycSecrets.userId });
-    const sess = await tx
-      .delete(sessions)
-      .where(lt(sessions.expiresAt, now))
-      .returning({ id: sessions.id });
-    return { purgedSecrets: sec.length, purgedSessions: sess.length };
-  });
+    const oneDayAgo = new Date(Date.now() - 1000 * 60 * 60 * 24);
+    const now = new Date();
 
-  return { email, reconciliation, purgedSecrets, purgedSessions };
+    const { purgedSecrets, purgedSessions, purgedTokens } = await withAdminTx(async (tx) => {
+      const sec = await tx
+        .delete(kycSecrets)
+        .where(lt(kycSecrets.createdAt, oneDayAgo))
+        .returning({ userId: kycSecrets.userId });
+      const sess = await tx
+        .delete(sessions)
+        .where(lt(sessions.expiresAt, now))
+        .returning({ id: sessions.id });
+      const toks = await tx
+        .delete(emailTokens)
+        .where(lt(emailTokens.expiresAt, now))
+        .returning({ id: emailTokens.id });
+      return { purgedSecrets: sec.length, purgedSessions: sess.length, purgedTokens: toks.length };
+    });
+
+    logger.info('scheduled_tick_completed', {
+      emailSent: email.sent,
+      emailFailed: email.failed,
+      checkedWallets: reconciliation.checkedWallets,
+      checkedTransfers: reconciliation.checkedTransfers,
+      mismatchCount: reconciliation.mismatchCount,
+      purgedSecrets,
+      purgedSessions,
+      purgedTokens,
+    });
+
+    return { email, reconciliation, purgedSecrets, purgedSessions, purgedTokens };
+  } finally {
+    tickInFlight = false;
+  }
 }

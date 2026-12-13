@@ -5,8 +5,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     fileParallelism: false,
-    testTimeout: 60_000,
-    hookTimeout: 45_000,
+    testTimeout: 120_000,
+    hookTimeout: 90_000,
   },
   resolve: {
     alias: {

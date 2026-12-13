@@ -14,8 +14,8 @@
 | **Build Command** | **Verified** | `npm run build` (`next build`) compiles all **64** routes cleanly with `serverExternalPackages: ['@node-rs/argon2', 'pdfkit']` and `transpilePackages: ['@paysplit/core']`. |
 | **PDFKit & Local Fonts** | **Verified** | `@fontsource/inter` and `/assets/cover/logo.svg` are bundled locally; `pdfkit` uses Node.js runtime (`export const runtime = 'nodejs'`). |
 | **Production Cookies & Origin** | **Verified** | `auth.ts` sets `secure: process.env.NODE_ENV === 'production' && isHttps` when `NEXT_PUBLIC_APP_URL` is `https://...`. |
-| **Cron / Background Jobs** | **Missing (`AUD-02`)** | No `vercel.json` cron exists for `GET/POST /api/internal/tick` (email retries, `UNCERTAIN` transfer reconciliation, 24h `kyc_secrets` purge). |
-| **Sandbox Simulation in Prod Build** | **Blocked (`AUD-01`)** | `NODE_ENV === 'production'` on Vercel disables `/api/admin/salary-simulation`, `/api/admin/transfers/[id]/simulate`, `/api/dev/paystack-checkout`, and `dev-beneficiary-simulator.ts`. |
+| **Cron / Background Jobs** | **Configured (`AUD-02`)** | `vercel.json` configures a Hobby-compatible daily cron (`0 2 * * *`) on `/api/internal/tick`, and `.github/workflows/tick.yml` provides 15-minute scheduled ticks via `PAYSPLIT_APP_URL` + `TICK_SECRET` GitHub Secrets. |
+| **Sandbox Simulation in Prod Build** | **Resolved (`AUD-01`)** | `sandbox-config.ts` supports `APP_ENV=assessment` + `SANDBOX_SIMULATION_ENABLED=true` (strictly rejecting `hp_live_`/`sk_live_`/`pk_live_` keys) while keeping `/api/dev/paystack-checkout` disabled in `NODE_ENV=production`. |
 
 ---
 

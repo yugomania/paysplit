@@ -14,6 +14,7 @@ import {
 import { assertCsrf, requireAdmin, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
 import { paystackProvider } from '@/server/providers/paystack';
+import { assertPaystackSimulationEnabled } from '@/server/sandbox-config';
 
 export const runtime = 'nodejs';
 
@@ -23,18 +24,7 @@ const CreateSimulationSchema = z.object({
 });
 
 function assertSandboxSimulationEnabled() {
-  if (process.env.NODE_ENV === 'production') {
-    throw new AppError(404, 'not_found', 'Not found.');
-  }
-  const sk = process.env.PAYSTACK_SECRET_KEY ?? '';
-  const pk = process.env.PAYSTACK_PUBLIC_KEY ?? '';
-  if (!sk.startsWith('sk_test_') || !pk.startsWith('pk_test_')) {
-    throw new AppError(
-      400,
-      'paystack_test_keys_required',
-      'Paystack test keys (sk_test_ / pk_test_) are required for Sandbox Salary Simulation.',
-    );
-  }
+  assertPaystackSimulationEnabled();
 }
 
 export async function GET() {

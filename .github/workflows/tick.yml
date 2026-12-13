@@ -1,0 +1,23 @@
+name: Scheduled Background Tick
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger PaySplit internal tick
+        env:
+          PAYSPLIT_APP_URL: ${{ secrets.PAYSPLIT_APP_URL }}
+          TICK_SECRET: ${{ secrets.TICK_SECRET }}
+        run: |
+          if [ -z "$PAYSPLIT_APP_URL" ] || [ -z "$TICK_SECRET" ]; then
+            echo "PAYSPLIT_APP_URL or TICK_SECRET not configured yet; skipping."
+            exit 0
+          fi
+          curl -fsS -X POST "${PAYSPLIT_APP_URL%/}/api/internal/tick" \
+            -H "Authorization: Bearer ${TICK_SECRET}" \
+            -H "Content-Type: application/json"

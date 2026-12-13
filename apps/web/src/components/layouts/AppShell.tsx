@@ -33,6 +33,7 @@ export interface AuthUserDto {
   phone: string | null;
   emailVerified: boolean;
   kycStatus: string;
+  sandboxMode?: { enabled: boolean; appEnv: string };
 }
 
 interface NotificationItem {
@@ -387,6 +388,11 @@ export function AppShell({
 
         {/* Main Content */}
         <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
+          {user.sandboxMode?.enabled && (
+            <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs font-medium text-amber-900">
+              Sandbox / Assessment Mode ({user.sandboxMode.appEnv}) — Simulated test environment. No real money is processed.
+            </div>
+          )}
           {!hideHeader && (
             <div className="mx-auto w-full max-w-[1280px] px-4 pt-6 sm:px-8">
               <h1 className="text-[22px] font-semibold tracking-tight text-[#171918]">{title}</h1>

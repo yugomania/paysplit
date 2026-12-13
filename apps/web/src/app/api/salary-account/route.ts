@@ -24,8 +24,8 @@ export async function GET() {
       try {
         const snap = await getPaymentProvider().getWallet(acct.providerWalletRef);
         if (snap.status !== acct.status || snap.accounts.length > 0) {
-          const [updated] = await withTenantTx(user.id, (tx) =>
-            tx
+          const [updated] = await withTenantTx(user.id, async (tx) => {
+            const rows = await tx
               .update(salaryAccounts)
               .set({
                 status: snap.status,
@@ -34,8 +34,12 @@ export async function GET() {
                 updatedAt: new Date(),
               })
               .where(eq(salaryAccounts.id, acct!.id))
-              .returning(),
-          );
+              .returning();
+            if (snap.status === 'ACTIVE') {
+              await tx.delete(kycSecrets).where(eq(kycSecrets.userId, user.id));
+            }
+            return rows;
+          });
           if (updated) acct = updated;
         }
       } catch {

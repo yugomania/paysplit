@@ -34,3 +34,8 @@
 
 ## 5. Reporting Security Issues
 Report suspected vulnerabilities privately to the repository owner before opening a public issue.
+
+## Assessment Sandbox & KYC Data Retention Controls (Prompt 08I)
+- **Sandbox Isolation (`APP_ENV` / `SANDBOX_SIMULATION_ENABLED`):** Sandbox salary simulation and synthetic Beneficiary fixtures are disabled by default in `APP_ENV=production` and hard-blocked whenever live payment keys (`hp_live_`, `sk_live_`, `pk_live_`) are present. Standalone dev utilities (`/api/dev/paystack-checkout`) remain disabled when `NODE_ENV=production`.
+- **Temporary KYC Secrets (`kyc_secrets`):** Encrypted BVN/NIN values (`AES-256-GCM`) are deleted immediately upon `REJECTED` liveness or upon `ACTIVE` salary account provisioning (both synchronous `POST /api/salary-account` and `GET /api/salary-account` polling), and any abandoned/unprovisioned rows >24h are purged by `runScheduledTick()`. Selfie frames (`selfieBase64`) are never persisted to database, disk, browser storage, or logs.
+- **Canonical Origin & Credential Hygiene:** `NEXT_PUBLIC_APP_URL` is the sole trusted origin for CSRF validation and email verification/reset links. `DATABASE_MIGRATION_URL` must never be deployed to the Vercel runtime.

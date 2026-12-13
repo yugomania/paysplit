@@ -180,6 +180,11 @@ export function AdminShell({ title, children }: { title: string; children: React
         )}
 
         <div className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-8">
+          {admin.sandboxMode?.enabled && (
+            <div className="mb-4 rounded-[10px] border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
+              Sandbox / Assessment Mode ({admin.sandboxMode.appEnv}) — Administrative simulations and synthetic payouts are isolated from real-money banking.
+            </div>
+          )}
           <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h1 className="text-[22px] font-semibold tracking-tight text-[#171918]">{title}</h1>

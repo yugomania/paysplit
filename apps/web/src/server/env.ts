@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 const ServerEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  APP_ENV: z.enum(['local', 'assessment', 'production']).optional(),
+  SANDBOX_SIMULATION_ENABLED: z.enum(['true', 'false']).optional(),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DATABASE_MIGRATION_URL: z.string().optional().default(''),
   HEPAID_BASE_URL: z.string().url().default('https://hepaid-be-dev-14573850302.europe-west1.run.app/v1'),

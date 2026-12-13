@@ -21,3 +21,4 @@ test-results/
 PaySplit-Prompt-*.md
 *Role_FullStack*
 *Project_Scope*
+*.tsbuildinfo
