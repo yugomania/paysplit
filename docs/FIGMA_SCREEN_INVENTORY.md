@@ -42,7 +42,8 @@
 
 ---
 
-## 3. PRD Requirements Not Explicitly Split Into Separate Figma Screens
+## 3. PRD Requirements Not Explicitly Split Into Separate Figma Screens & Visual Verification (Prompt 07D)
 
-- **Account Statements (`FR-23` CSV & PDF export):** No standalone `Statements` frame exists in `1:8`; `Transactions` (`6049:27749`) and `Reciept` (`6170:44388`) cover transaction history and receipts. We will expose statement export controls on `/transactions` and `/statements` using the same Figma table/header design system.
-- **Admin Mobile Frames:** `App Design` (`1:9`) covers Customer Mobile (`390×844px`); Admin screens (`6649:8611`) are designed at `1440px` desktop and will adapt responsively on smaller viewports.
+- **Account Statements (`FR-23` CSV & PDF export):** No standalone `Statements` frame exists in `1:8`; `Transactions` (`6049:27749`) and `Reciept` (`6170:44388`) cover transaction history and receipts. Implemented at `/statements` and linked from Dashboard (`Export`) and Transactions using the Figma table/header design system.
+- **Admin Mobile Frames:** `App Design` (`1:9`) covers Customer Mobile (`390×844px`); Admin screens (`6649:8611`) are designed at `1440px` desktop and adapt responsively down to `390px` via `AdminShell`.
+- **Playwright Visual & Responsive Verification:** Verified `0` horizontal overflow across `1440px`, `1024px`, `768px`, `390px`, and `360px` on `/`, and across `1440px` & `390px` on `/login`, `/register`, `/admin/login`, `/dashboard`, `/wallets`, `/rules`, `/transactions`, and `/admin`. Screenshots compared directly against Figma frames `0:1`, `1:8`, and `6455:16469`/`6455:17241`.

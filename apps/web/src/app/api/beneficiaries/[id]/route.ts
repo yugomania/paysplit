@@ -4,7 +4,7 @@ import { beneficiaries, splitRules, transfers, withTenantTx } from '@/server/db'
 import { decryptString, encryptString } from '@/server/crypto';
 import { assertCsrf, requireVerifiedUser, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
-import { hepaidProvider } from '@/server/providers/hepaid';
+import { getPaymentProvider } from '@/server/providers/payment';
 
 export const runtime = 'nodejs';
 
@@ -118,7 +118,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     let resolvedName = existing.accountName;
     if (bankChanged) {
       try {
-        const res = await hepaidProvider.resolveBankAccount(nextBankCode, nextAccountNumber);
+        const res = await getPaymentProvider().resolveBankAccount(nextBankCode, nextAccountNumber);
         resolvedName = res.accountName;
       } catch {
         throw new AppError(400, 'invalid_bank_account', 'Could not verify updated bank account details with provider.');

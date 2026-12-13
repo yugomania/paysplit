@@ -66,6 +66,11 @@ Extracted directly from `goGqSzmoFajQ33FICmT7ep` (`Style Guide / Design system` 
 
 ---
 
-## 5. Tailwind Token Migration Note
+## 5. Implementation Status (Prompt 07D)
 
-`apps/web/tailwind.config.ts` currently defines placeholder emerald `brand-*` (`#10b981`) tokens from Milestone 1. During UI implementation, we will update `tailwind.config.ts` and `globals.css` to use the authoritative Figma palette (`#33a7f5` primary, `#131927` ink, `#f9f9f9` canvas, `#ffffff` surface, `#e2e3de` border, `#589e67` success, `#af4b4b` danger, `Inter` font).
+- **Tailwind & CSS Tokens (`apps/web/tailwind.config.ts` & `apps/web/src/app/globals.css`):** Migrated to the authoritative Figma palette (`#33a7f5` primary, `#131927` / `#171918` ink, `#f9f9f9` canvas, `#ffffff` surface, `#e2e3de` / `#e4e7ec` border, `#589e67` success, `#af4b4b` danger).
+- **Local Font Bundling (`@fontsource/inter`):** Bundled `Inter` weights `400`, `500`, `600`, `700` directly in `apps/web/src/app/layout.tsx` so production builds do not depend on external Google Fonts downloads.
+- **Exact Original Figma Assets (`apps/web/public/assets/cover/`):**
+  - `logo.svg`: Exact PaySplit vector emblem (`30x30px`) paired with `"Paysplit"` (`16px` Medium).
+  - `macbook.png`, `screen.png`, `platform.png`, `apple.svg`, `play.svg`: Local cover/landing assets downloaded from Figma `0:1` (`6418:11665`).
+- **Top Navigation Shell (`AppShell.tsx` & `AdminShell.tsx`):** Updated to match Figma's `68px` white top navigation bar with centered tabs, `#33a7f5` active bottom border, notification bell, profile pill, and responsive mobile drawer + bottom navigation.

@@ -22,6 +22,8 @@ const SENSITIVE_KEYS = new Set([
   'database_url',
   'hepaid_secret_key',
   'hepaid_webhook_secret',
+  'paystack_secret_key',
+  'paystack_webhook_secret',
   'dojah_secret_key',
   'smtp_password',
   'session_secret',

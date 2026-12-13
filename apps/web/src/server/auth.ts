@@ -64,11 +64,12 @@ export async function createSession(userId: string): Promise<string> {
     userAgent,
   });
 
+  const isHttps = getPublicEnv().NEXT_PUBLIC_APP_URL.startsWith('https://');
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: process.env.NODE_ENV === 'production' && isHttps,
     path: '/',
     maxAge: SESSION_TTL_MS / 1000,
   });

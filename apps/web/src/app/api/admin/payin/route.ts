@@ -16,7 +16,7 @@ import {
 } from '@/server/db';
 import { assertCsrf, requireAdmin, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
-import { hepaidProvider } from '@/server/providers/hepaid';
+import { getPaymentProvider } from '@/server/providers/payment';
 import { confirmSalaryCredit } from '@/server/split-service';
 
 export const runtime = 'nodejs';
@@ -167,7 +167,7 @@ export async function POST(req: Request) {
 
     let providerRes: { providerTxId: string; reference: string };
     try {
-      providerRes = await hepaidProvider.creditWallet({
+      providerRes = await getPaymentProvider().creditWallet({
         walletRef: target.salaryAccount.providerWalletRef,
         reference,
         amountMinor,

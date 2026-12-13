@@ -6,13 +6,13 @@
 
 ## 1. Implementation Sequence
 
-### Step 1 — Complete Missing Backend Endpoints (Milestone 3A)
-Before or alongside building the frontend pages, implement and test:
-1. `GET /api/transactions`, `GET /api/transactions/[id]`, `GET /api/transactions/[id]/receipt` (PDF via `pdfkit`) — **FR-22, FR-23**
-2. `GET /api/statements` (CSV & PDF reconciled with `ledger_entries`) — **FR-23**
-3. `GET/PATCH /api/me/notifications` & `GET/PATCH /api/notifications` — **FR-24, CC-01**
-4. `GET /api/me/export` (User JSON export) — **FR-25**
-5. `GET /api/admin/users` (searchable/paginated) & `GET /api/admin/transactions` — **FR-30, FR-31**
+### Step 1 — Backend APIs (Milestone 3A — Complete)
+All Milestone 3A reporting, statement, notification, and admin inspection APIs are implemented and tested:
+1. `GET /api/dashboard` — **FR-21**
+2. `GET /api/transactions`, `GET /api/transactions/[id]`, `GET /api/transactions/[id]/receipt` (PDF via `pdfkit`) — **FR-22, FR-23**
+3. `GET /api/statements` (JSON, CSV with formula-injection protection, PDF reconciled with `ledger_entries`) — **FR-23**
+4. `GET/PATCH /api/me/notifications` & `GET/PATCH /api/notifications` — **FR-24, CC-01**
+5. `GET /api/admin/overview`, `GET /api/admin/users`, `GET /api/admin/users/[id]`, `GET /api/admin/transactions`, `GET /api/admin/transactions/[id]` — **FR-30, FR-31**
 
 ### Step 2 — Design System & Shared App Shells (Milestone 3B)
 - Update [tailwind.config.ts](file:///c:/Users/PC/paysplit/apps/web/tailwind.config.ts) & [globals.css](file:///c:/Users/PC/paysplit/apps/web/src/app/globals.css) to the exact Figma tokens (`#33a7f5`, `#131927`, `#f9f9f9`, `#ffffff`, `#e2e3de`, `#589e67`, `#af4b4b`, `Inter` via `next/font/google`).

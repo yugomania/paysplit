@@ -11,7 +11,8 @@ import {
   withAdminTx,
 } from './db';
 import { getUserBalances } from './ledger-service';
-import { HePaidError, hepaidProvider } from './providers/hepaid';
+import { HePaidError } from './providers/hepaid';
+import { getPaymentProvider } from './providers/payment';
 import { applyTransferOutcome } from './split-service';
 import { drainEmailOutbox } from './providers/email';
 import { logger } from './logger';
@@ -41,7 +42,7 @@ export async function runReconciliation(): Promise<{
   let checkedTransfers = 0;
   for (const tr of staleTransfers) {
     try {
-      const remote = await hepaidProvider.getTransfer(tr.reference);
+      const remote = await getPaymentProvider().getTransfer(tr.reference);
       await applyTransferOutcome({
         reference: tr.reference,
         incomingStatus: remote.status,
@@ -84,7 +85,7 @@ export async function runReconciliation(): Promise<{
 
   for (const acct of activeAccounts) {
     try {
-      const remote = await hepaidProvider.getWallet(acct.providerWalletRef);
+      const remote = await getPaymentProvider().getWallet(acct.providerWalletRef);
       const providerTotal = remote.availableMinor + remote.inTransitMinor;
       const balances = await withAdminTx((tx) => getUserBalances(tx, acct.userId));
       const ledgerTotal = balances.salaryAvailableMinor + balances.totalWalletsMinor + balances.inFlightMinor;

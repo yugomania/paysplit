@@ -29,6 +29,13 @@
       "when": 1797025000000,
       "tag": "0003_split_execution_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797110000000,
+      "tag": "0004_paystack_salary_simulations",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import { eq, sql } from 'drizzle-orm';
-import { db, emailOutbox } from '../db';
+import { db, emailOutbox, notificationPreferences, withTenantTx } from '../db';
 import type { EmailProvider } from './ports';
 
 class ZeptoMailProvider implements EmailProvider {
@@ -57,6 +57,41 @@ export async function enqueueEmail(input: {
       status: 'PENDING',
     })
     .onConflictDoNothing({ target: emailOutbox.dedupeKey });
+}
+
+export async function enqueueOptionalEmail(
+  userId: string,
+  input: {
+    dedupeKey: string;
+    toEmail: string;
+    template: 'SALARY_RECEIVED' | 'DISBURSEMENT_RECEIPT' | 'TRANSFER_FAILED' | 'MONTHLY_SPLIT_SUMMARY';
+    subject: string;
+    html: string;
+    text: string;
+  },
+): Promise<boolean> {
+  try {
+    const [prefs] = await withTenantTx(userId, (tx) =>
+      tx
+        .select()
+        .from(notificationPreferences)
+        .where(eq(notificationPreferences.userId, userId))
+        .limit(1),
+    );
+
+    if (prefs) {
+      if (input.template === 'SALARY_RECEIVED' && prefs.salaryReceived === 0) return false;
+      if (input.template === 'DISBURSEMENT_RECEIPT' && prefs.disbursementReceipt === 0) return false;
+      if (input.template === 'TRANSFER_FAILED' && prefs.failedTransfer === 0) return false;
+      if (input.template === 'MONTHLY_SPLIT_SUMMARY' && prefs.monthlySummary === 0) return false;
+    }
+
+    await enqueueEmail(input);
+    return true;
+  } catch {
+    // Email notification failure must never corrupt or roll back financial operations
+    return false;
+  }
 }
 
 export async function drainEmailOutbox(limit = 10): Promise<{ sent: number; failed: number }> {

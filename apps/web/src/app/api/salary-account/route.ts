@@ -5,7 +5,7 @@ import { decryptSecret } from '@/server/crypto';
 import { assertCsrf, requireKycApprovedUser, requireVerifiedUser, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk } from '@/server/http';
 import { getUserBalances } from '@/server/ledger-service';
-import { hepaidProvider } from '@/server/providers/hepaid';
+import { getPaymentProvider } from '@/server/providers/payment';
 
 export const runtime = 'nodejs';
 
@@ -22,7 +22,7 @@ export async function GET() {
 
     if (acct.status === 'PENDING') {
       try {
-        const snap = await hepaidProvider.getWallet(acct.providerWalletRef);
+        const snap = await getPaymentProvider().getWallet(acct.providerWalletRef);
         if (snap.status !== acct.status || snap.accounts.length > 0) {
           const [updated] = await withTenantTx(user.id, (tx) =>
             tx
@@ -121,7 +121,7 @@ export async function POST(req: Request) {
     const idNumber = decryptSecret(secretRow);
     const walletRef = `ps_w_${user.id.replace(/-/g, '')}`;
 
-    const snapshot = await hepaidProvider.createSalaryWallet({
+    const snapshot = await getPaymentProvider().createSalaryWallet({
       reference: walletRef,
       userId: user.id,
       email: user.email,

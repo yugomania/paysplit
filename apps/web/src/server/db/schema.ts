@@ -480,3 +480,25 @@ export const durableJobs = pgTable('durable_jobs', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const paystackSalarySimulations = pgTable('paystack_salary_simulations', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  adminUserId: uuid('admin_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  targetUserId: uuid('target_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  amountMinor: bigint('amount_minor', { mode: 'bigint' }).notNull(),
+  currency: text('currency').notNull().default('NGN'),
+  reference: text('reference').notNull().unique(),
+  purpose: text('purpose').notNull().default('SANDBOX_SALARY_SIMULATION'),
+  paystackAccessCode: text('paystack_access_code'),
+  paystackAuthorizationUrl: text('paystack_authorization_url'),
+  status: text('status').notNull().default('PENDING'), // PENDING | COMPLETED | FAILED
+  salaryCreditId: uuid('salary_credit_id').references(() => salaryCredits.id),
+  executionId: uuid('execution_id').references(() => splitExecutions.id),
+  failureReason: text('failure_reason'),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});

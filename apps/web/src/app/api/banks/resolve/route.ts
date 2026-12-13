@@ -1,6 +1,6 @@
 import { requireVerifiedUser } from '@/server/auth';
 import { AppError, jsonError, jsonOk } from '@/server/http';
-import { hepaidProvider } from '@/server/providers/hepaid';
+import { getPaymentProvider } from '@/server/providers/payment';
 
 export const runtime = 'nodejs';
 
@@ -15,7 +15,7 @@ export async function GET(req: Request) {
       throw new AppError(400, 'validation_failed', 'Valid bankCode and 10-digit accountNumber are required.');
     }
 
-    const resolved = await hepaidProvider.resolveBankAccount(bankCode, accountNumber);
+    const resolved = await getPaymentProvider().resolveBankAccount(bankCode, accountNumber);
     return jsonOk(resolved);
   } catch (err) {
     return jsonError(err);

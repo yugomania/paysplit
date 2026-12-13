@@ -2,6 +2,12 @@
 
 Automated salary-splitting fintech application (Nigeria / `NGN`) built with Next.js App Router, TypeScript, Tailwind CSS, Radix UI, Drizzle ORM, Neon PostgreSQL, and a provider-independent `@paysplit/core` financial domain package.
 
+- **Reporting, Statements & Notifications (Milestone 3A):**
+  - `GET /api/dashboard`, `GET /api/transactions`, `GET /api/transactions/[id]`, `GET /api/transactions/[id]/receipt` (PDF via `pdfkit`, eligible only for `SUCCEEDED` transactions), `GET /api/statements` (JSON, CSV with formula-injection neutralization, and PDF reconciled with `ledger_entries`).
+  - `GET/PATCH /api/notifications`, `GET/PATCH /api/me/notifications` (preference-aware optional alerts; mandatory security/service notices always delivered).
+  - `GET /api/admin/overview`, `GET /api/admin/users`, `GET /api/admin/users/[id]`, `GET /api/admin/transactions`, `GET /api/admin/transactions/[id]`.
+  - **PDF & CSV Tool Choices:** `pdfkit` (`serverExternalPackages`) generates receipts and statements in pure Node.js on Vercel Hobby without headless Chromium or paid PDF APIs; CSV export uses an in-house RFC 4180 serializer with `=`, `+`, `-`, `@`, `\t`, `\r` prefix neutralization.
+
 ## Repository Status
 **Current stage:** Core Financial Backend, Payments & Salary Split Execution (Prompt 05). Double-entry ledger, Neon PostgreSQL least-privilege runtime (`paysplit_runtime`) + RLS, authentication, Demo/Dojah KYC, HePaid wallet provisioning, Wallets, Beneficiaries, Split Rules, automatic & manual split execution, signed webhooks, reconciliation, and Admin sandbox pay-in APIs are implemented and tested. UI implementation is paused awaiting the Figma PDF reference.
 

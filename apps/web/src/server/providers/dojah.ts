@@ -62,7 +62,9 @@ export class DojahVerificationProvider implements VerificationProvider {
       };
     }
 
-    const fullName = [data.entity.first_name, data.entity.last_name].filter(Boolean).join(' ');
+    const fn = typeof data.entity.first_name === 'string' ? data.entity.first_name : '';
+    const ln = typeof data.entity.last_name === 'string' ? data.entity.last_name : '';
+    const fullName = [fn, ln].filter(Boolean).join(' ');
     return {
       status: 'IN_PROGRESS',
       providerRef: `dojah_${input.idType.toLowerCase()}_${Date.now()}`,

@@ -210,3 +210,42 @@ describe('executionStatus', () => {
     expect(executionStatus([])).toBe('FAILED');
   });
 });
+
+describe('Prompt 08 Phase H — PRD Scenarios 1 & 2', () => {
+  const scenarioRules: SplitRule[] = [
+    rule({ id: 'rent', name: 'Rent Wallet', destinationType: 'WALLET', method: 'PERCENTAGE', value: 1000n, priority: 1 }),
+    rule({ id: 'mother', name: 'Mother Beneficiary', destinationType: 'BENEFICIARY', method: 'FIXED', value: nairaToKobo('100000'), priority: 2 }),
+    rule({ id: 'brother', name: 'Brother Beneficiary', destinationType: 'BENEFICIARY', method: 'FIXED', value: nairaToKobo('50000'), priority: 3 }),
+    rule({ id: 'savings', name: 'Savings Wallet', destinationType: 'WALLET', method: 'FIXED', value: nairaToKobo('200000'), priority: 4 }),
+  ];
+
+  it('Scenario 1: NGN 600,000 allocates 410,000 and leaves 190,000 remaining', () => {
+    const sal = nairaToKobo('600000');
+    const p = planSplit({ salary: sal, available: sal, rules: scenarioRules });
+    expect(p.items.map((i) => [i.ruleId, i.requested, i.status])).toEqual([
+      ['rent', nairaToKobo('60000'), 'PLANNED'],
+      ['mother', nairaToKobo('100000'), 'PLANNED'],
+      ['brother', nairaToKobo('50000'), 'PLANNED'],
+      ['savings', nairaToKobo('200000'), 'PLANNED'],
+    ]);
+    expect(p.totalPlanned).toBe(nairaToKobo('410000'));
+    expect(p.remaining).toBe(nairaToKobo('190000'));
+    expect(executionStatus(p.items.map(() => 'SUCCEEDED'))).toBe('SUCCESSFUL');
+  });
+
+  it('Scenario 2: NGN 250,000 skips Savings Wallet (insufficient funds) and allocates 175,000 with 75,000 remaining', () => {
+    const sal = nairaToKobo('250000');
+    const p = planSplit({ salary: sal, available: sal, rules: scenarioRules });
+    expect(p.items.map((i) => [i.ruleId, i.requested, i.status])).toEqual([
+      ['rent', nairaToKobo('25000'), 'PLANNED'],
+      ['mother', nairaToKobo('100000'), 'PLANNED'],
+      ['brother', nairaToKobo('50000'), 'PLANNED'],
+      ['savings', nairaToKobo('200000'), 'SKIPPED_INSUFFICIENT_FUNDS'],
+    ]);
+    expect(p.totalPlanned).toBe(nairaToKobo('175000'));
+    expect(p.remaining).toBe(nairaToKobo('75000'));
+    expect(
+      executionStatus(p.items.map((i) => (i.status === 'PLANNED' ? 'SUCCEEDED' : 'SKIPPED'))),
+    ).toBe('PARTIALLY_COMPLETED');
+  });
+});

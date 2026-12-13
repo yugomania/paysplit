@@ -27,8 +27,8 @@ import {
 } from './db';
 import { decryptString } from './crypto';
 import { getUserBalances, lockUserSalaryAccount, postLedgerTransaction } from './ledger-service';
-import { HePaidError, hepaidProvider } from './providers/hepaid';
-import { enqueueEmail } from './providers/email';
+import { getPaymentProvider, isClientProviderError } from './providers/payment';
+import { enqueueOptionalEmail } from './providers/email';
 
 function currentPayCycleKey(userId: string, now = new Date()): string {
   const y = now.getUTCFullYear();
@@ -43,6 +43,7 @@ export async function confirmSalaryCredit(input: {
   amountMinor: bigint;
   feeMinor: bigint;
   sender?: unknown;
+  payCycleKeyOverride?: string;
 }): Promise<{ creditId: string; executionId: string | null; duplicate: boolean }> {
   const netMinor = input.amountMinor - input.feeMinor;
   if (netMinor <= 0n) throw new Error('Net salary credit must be positive');
@@ -92,7 +93,7 @@ export async function confirmSalaryCredit(input: {
 
     const [u] = await tx.select().from(users).where(eq(users.id, input.userId)).limit(1);
     if (u) {
-      await enqueueEmail({
+      await enqueueOptionalEmail(input.userId, {
         dedupeKey: `salary_received:${credit.id}`,
         toEmail: u.email,
         template: 'SALARY_RECEIVED',
@@ -114,6 +115,7 @@ export async function confirmSalaryCredit(input: {
     salaryCreditId: result.creditId,
     salaryAmountMinor: netMinor,
     trigger: 'AUTOMATIC',
+    payCycleKeyOverride: input.payCycleKeyOverride,
   });
 
   await withTenantTx(input.userId, async (tx) => {
@@ -132,6 +134,7 @@ export async function executeSplit(input: {
   salaryAmountMinor?: bigint;
   trigger: 'AUTOMATIC' | 'MANUAL';
   idempotencyKey?: string;
+  payCycleKeyOverride?: string;
 }): Promise<{ executionId: string } | null> {
   const queuedTransfers: Array<{
     transferId: string;
@@ -171,7 +174,8 @@ export async function executeSplit(input: {
       if (existingByKey) return { executionId: existingByKey.id, alreadyExisted: true };
     }
 
-    const payCycleKey = input.trigger === 'AUTOMATIC' ? currentPayCycleKey(input.userId) : null;
+    const payCycleKey =
+      input.trigger === 'AUTOMATIC' ? (input.payCycleKeyOverride ?? currentPayCycleKey(input.userId)) : null;
     if (payCycleKey) {
       const [cycleExec] = await tx
         .select({ id: splitExecutions.id })
@@ -398,7 +402,7 @@ export async function executeSplit(input: {
   // Dispatch queued transfers outside DB transaction
   for (const qt of queuedTransfers) {
     try {
-      const res = await hepaidProvider.createTransfer({
+      const res = await getPaymentProvider().createTransfer({
         reference: qt.reference,
         sourceWalletRef: qt.sourceWalletRef,
         amountMinor: qt.amountMinor,
@@ -415,11 +419,12 @@ export async function executeSplit(input: {
         failureReason: res.failureReason,
       });
     } catch (err) {
-      if (err instanceof HePaidError && err.status >= 400 && err.status < 500) {
+      const { isClientError, message } = isClientProviderError(err);
+      if (isClientError) {
         await applyTransferOutcome({
           reference: qt.reference,
           incomingStatus: 'FAILED',
-          failureReason: err.message,
+          failureReason: message,
         });
       } else {
         await withAdminTx(async (tx) => {
@@ -478,7 +483,7 @@ export async function applyTransferOutcome(input: {
       }
       const [u] = await tx.select().from(users).where(eq(users.id, tr.userId)).limit(1);
       if (u) {
-        await enqueueEmail({
+        await enqueueOptionalEmail(tr.userId, {
           dedupeKey: `transfer_ok:${tr.id}`,
           toEmail: u.email,
           template: 'DISBURSEMENT_RECEIPT',
@@ -515,7 +520,7 @@ export async function applyTransferOutcome(input: {
       });
       const [u] = await tx.select().from(users).where(eq(users.id, tr.userId)).limit(1);
       if (u) {
-        await enqueueEmail({
+        await enqueueOptionalEmail(tr.userId, {
           dedupeKey: `transfer_fail:${tr.id}:FAILED`,
           toEmail: u.email,
           template: 'TRANSFER_FAILED',
@@ -553,7 +558,7 @@ export async function applyTransferOutcome(input: {
       });
       const [u] = await tx.select().from(users).where(eq(users.id, tr.userId)).limit(1);
       if (u) {
-        await enqueueEmail({
+        await enqueueOptionalEmail(tr.userId, {
           dedupeKey: `transfer_rev:${tr.id}`,
           toEmail: u.email,
           template: 'TRANSFER_FAILED',
