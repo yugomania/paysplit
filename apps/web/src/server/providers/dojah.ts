@@ -88,10 +88,12 @@ export class DojahVerificationProvider implements VerificationProvider {
       };
     }
 
+    const cleanImage = input.selfieBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').trim();
+
     const res = await fetch(`${this.baseUrl}/api/v1/ml/liveness`, {
       method: 'POST',
       headers: this.headers(),
-      body: JSON.stringify({ image: input.selfieBase64 }),
+      body: JSON.stringify({ image: cleanImage }),
       signal: AbortSignal.timeout(25_000),
     });
 

@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { CheckCircle2, Info, ShieldAlert } from 'lucide-react';
+import { Camera, CheckCircle2, Info, ShieldAlert, Upload } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import { AppShell, useAuthUser } from '@/components/layouts/AppShell';
 import { Button, Card, ErrorBanner, Input, LoadingSkeleton, Select, StatusBadge } from '@/components/ui/primitives';
@@ -31,7 +31,65 @@ function KycContent() {
   const [livenessToken, setLivenessToken] = useState('');
   const [submittingId, setSubmittingId] = useState(false);
   const [submittingLive, setSubmittingLive] = useState(false);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [capturedReady, setCapturedReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) track.stop();
+      streamRef.current = null;
+    }
+    setCameraActive(false);
+  }, []);
+
+  useEffect(() => () => stopCamera(), [stopCamera]);
+
+  async function startCamera() {
+    setError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+      streamRef.current = stream;
+      setCameraActive(true);
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      });
+    } catch {
+      setError('Camera permission denied or unavailable. You can upload a selfie image instead.');
+    }
+  }
+
+  function captureSelfie() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.min(640, video.videoWidth);
+    canvas.height = Math.round((canvas.width / video.videoWidth) * video.videoHeight);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    setLivenessToken(dataUrl.replace(/^data:image\/jpeg;base64,/, ''));
+    setCapturedReady(true);
+    stopCamera();
+  }
+
+  function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      setLivenessToken(res.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''));
+      setCapturedReady(true);
+      stopCamera();
+    };
+    reader.readAsDataURL(file);
+  }
 
   const loadKyc = useCallback(async () => {
     try {
@@ -184,18 +242,56 @@ function KycContent() {
           <Card>
             <h3 className="text-base font-semibold text-ink">Step 2: Biometric Liveness Check</h3>
             <p className="mt-1 text-xs text-ink-muted">
-              Biometric frames are transmitted only to the verification provider and are never stored by PaySplit.
+              Biometric frames are transmitted in-memory only to the verification provider and are never stored by
+              PaySplit.
             </p>
             <form onSubmit={handleLivenessSubmit} className="mt-4 space-y-4">
+              {!kyc?.isSimulated && (
+                <div className="space-y-3 rounded-[12px] border border-surface-divider bg-surface-muted p-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    {!cameraActive ? (
+                      <Button type="button" variant="outline" size="sm" onClick={() => void startCamera()}>
+                        <Camera className="h-4 w-4" />
+                        Open Camera
+                      </Button>
+                    ) : (
+                      <Button type="button" size="sm" onClick={captureSelfie}>
+                        Capture Selfie Frame
+                      </Button>
+                    )}
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-[#d0d5dd] bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-muted">
+                      <Upload className="h-3.5 w-3.5" />
+                      Upload Selfie Image
+                      <input type="file" accept="image/*" className="hidden" onChange={handleFileUpload} />
+                    </label>
+                    {capturedReady && (
+                      <span className="text-xs font-medium text-success">Selfie frame ready for verification</span>
+                    )}
+                  </div>
+                  {cameraActive && (
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="max-h-56 w-full rounded-[10px] bg-ink object-cover"
+                    />
+                  )}
+                </div>
+              )}
+
               <Input
-                label="Liveness payload / token"
+                label={kyc?.isSimulated ? 'Demo liveness token' : 'Base64 selfie payload (auto-filled on capture/upload)'}
                 required
                 value={livenessToken}
-                onChange={(e) => setLivenessToken(e.target.value)}
-                placeholder={kyc?.isSimulated ? 'demo:pass:selfie' : 'Paste base64 selfie capture'}
+                onChange={(e) => {
+                  setLivenessToken(e.target.value);
+                  setCapturedReady(false);
+                }}
+                placeholder={kyc?.isSimulated ? 'demo:pass:selfie' : 'Capture via camera, upload image, or paste base64'}
                 hint={kyc?.isSimulated ? 'Demo tokens: demo:pass:1, demo:pending:1, demo:expired:1' : undefined}
               />
-              <Button type="submit" loading={submittingLive} disabled={!kyc?.idType}>
+              <Button type="submit" loading={submittingLive} disabled={!kyc?.idType || !livenessToken}>
                 Complete Liveness Check
               </Button>
             </form>
