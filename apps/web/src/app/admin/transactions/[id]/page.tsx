@@ -6,7 +6,8 @@ import { useParams } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { apiFetch, formatDateTime, formatKobo } from '@/lib/api-client';
 import { AdminShell } from '@/components/layouts/AdminShell';
-import { Card, ErrorBanner, LoadingSkeleton, StatCard, StatusBadge } from '@/components/ui/primitives';
+import { Button, Card, ErrorBanner, LoadingSkeleton, StatCard, StatusBadge } from '@/components/ui/primitives';
+import { useToast } from '@/components/ui/toast';
 
 interface AdminTxDetailDto {
   transaction: { id: string; providerTxRef: string; netMinor: string; status: string; createdAt: string };
@@ -29,8 +30,10 @@ interface AdminTxDetailDto {
 
 function AdminTransactionDetailContent() {
   const params = useParams<{ id: string }>();
+  const { toast } = useToast();
   const [data, setData] = useState<AdminTxDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
+  const [simulatingRef, setSimulatingRef] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -48,6 +51,22 @@ function AdminTransactionDetailContent() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function handleSimulateOutcome(reference: string, outcome: 'SUCCEEDED' | 'FAILED' | 'REVERSED') {
+    setSimulatingRef(reference);
+    try {
+      await apiFetch(`/api/admin/transfers/${encodeURIComponent(reference)}/simulate`, {
+        method: 'POST',
+        body: JSON.stringify({ outcome }),
+      });
+      toast('success', `Transfer ${reference} simulated as ${outcome}.`);
+      await load();
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Unable to simulate transfer outcome');
+    } finally {
+      setSimulatingRef(null);
+    }
+  }
 
   if (loading) return <LoadingSkeleton rows={4} />;
   if (error || !data) return <ErrorBanner message={error ?? 'Transaction not found'} onRetry={load} />;
@@ -95,9 +114,43 @@ function AdminTransactionDetailContent() {
                   </p>
                   {item.reason && <p className="text-xs text-danger">{item.reason}</p>}
                 </div>
-                <div className="text-right">
+                <div className="text-right space-y-1.5">
                   <p className="tabular-nums font-semibold text-ink">{formatKobo(item.actualMinor)}</p>
                   <StatusBadge status={item.status} />
+                  {item.transfer && process.env.NODE_ENV !== 'production' && (
+                    <div className="flex flex-wrap justify-end gap-1.5 pt-1">
+                      {item.transfer.status !== 'SUCCEEDED' && item.transfer.status !== 'REVERSED' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={simulatingRef === item.transfer.reference}
+                          onClick={() => void handleSimulateOutcome(item.transfer!.reference, 'SUCCEEDED')}
+                        >
+                          Sim Succeed
+                        </Button>
+                      )}
+                      {item.transfer.status === 'PENDING' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={simulatingRef === item.transfer.reference}
+                          onClick={() => void handleSimulateOutcome(item.transfer!.reference, 'FAILED')}
+                        >
+                          Sim Fail
+                        </Button>
+                      )}
+                      {item.transfer.status === 'SUCCEEDED' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={simulatingRef === item.transfer.reference}
+                          onClick={() => void handleSimulateOutcome(item.transfer!.reference, 'REVERSED')}
+                        >
+                          Sim Reverse
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

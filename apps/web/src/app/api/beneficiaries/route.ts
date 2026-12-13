@@ -5,6 +5,7 @@ import { beneficiaries, splitRules, withTenantTx } from '@/server/db';
 import { encryptString } from '@/server/crypto';
 import { assertCsrf, requireVerifiedUser, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
+import { resolveSyntheticBeneficiaryFixture } from '@/server/providers/dev-beneficiary-simulator';
 import { getPaymentProvider } from '@/server/providers/payment';
 
 export const runtime = 'nodejs';
@@ -109,7 +110,12 @@ export async function POST(req: Request) {
       const res = await getPaymentProvider().resolveBankAccount(body.bankCode, body.accountNumber);
       resolvedName = res.accountName;
     } catch {
-      throw new AppError(400, 'invalid_bank_account', 'Could not verify bank account details with provider.');
+      const fixture = resolveSyntheticBeneficiaryFixture(body.bankCode, body.accountNumber);
+      if (fixture) {
+        resolvedName = fixture.accountName;
+      } else {
+        throw new AppError(400, 'invalid_bank_account', 'Could not verify bank account details with provider.');
+      }
     }
 
     const { created, createdRule } = await withTenantTx(user.id, async (tx) => {

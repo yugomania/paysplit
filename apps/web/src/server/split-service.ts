@@ -11,6 +11,7 @@ import {
   type TransferStatus,
 } from '@paysplit/core';
 import {
+  auditLogs,
   beneficiaries,
   goalWallets,
   kycProfiles,
@@ -26,7 +27,12 @@ import {
   withTenantTx,
 } from './db';
 import { decryptString } from './crypto';
+import { logger } from './logger';
 import { getUserBalances, lockUserSalaryAccount, postLedgerTransaction } from './ledger-service';
+import {
+  resolveSyntheticBeneficiaryFixture,
+  simulateSandboxTransfer,
+} from './providers/dev-beneficiary-simulator';
 import { getPaymentProvider, isClientProviderError } from './providers/payment';
 import { enqueueOptionalEmail } from './providers/email';
 
@@ -402,6 +408,37 @@ export async function executeSplit(input: {
   // Dispatch queued transfers outside DB transaction
   for (const qt of queuedTransfers) {
     try {
+      const fixture = resolveSyntheticBeneficiaryFixture(qt.bankCode, qt.accountNumber);
+      if (fixture) {
+        const simRes = simulateSandboxTransfer({
+          reference: qt.reference,
+          amountMinor: qt.amountMinor,
+          fixture,
+        });
+        await withAdminTx((tx) =>
+          tx.insert(auditLogs).values({
+            actorUserId: input.userId,
+            action: 'SANDBOX_TRANSFER_SIMULATED',
+            targetType: 'transfer',
+            targetId: qt.reference,
+            metadata: {
+              simulated: true,
+              bankCode: qt.bankCode,
+              outcome: simRes.status,
+              providerTransferId: simRes.providerTransferId,
+            },
+          }),
+        );
+        await applyTransferOutcome({
+          reference: qt.reference,
+          incomingStatus: simRes.status,
+          providerTransferId: simRes.providerTransferId,
+          feeMinor: simRes.feeMinor,
+          failureReason: simRes.failureReason,
+        });
+        continue;
+      }
+
       const res = await getPaymentProvider().createTransfer({
         reference: qt.reference,
         sourceWalletRef: qt.sourceWalletRef,
@@ -427,6 +464,10 @@ export async function executeSplit(input: {
           failureReason: message,
         });
       } else {
+        logger.warn('transfer_dispatch_uncertain', {
+          reference: qt.reference,
+          message: err instanceof Error ? err.message : String(err),
+        });
         await withAdminTx(async (tx) => {
           await tx.update(transfers).set({ status: 'UNCERTAIN' }).where(eq(transfers.reference, qt.reference));
         });

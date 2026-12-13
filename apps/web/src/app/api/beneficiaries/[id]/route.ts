@@ -4,6 +4,7 @@ import { beneficiaries, splitRules, transfers, withTenantTx } from '@/server/db'
 import { decryptString, encryptString } from '@/server/crypto';
 import { assertCsrf, requireVerifiedUser, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
+import { resolveSyntheticBeneficiaryFixture } from '@/server/providers/dev-beneficiary-simulator';
 import { getPaymentProvider } from '@/server/providers/payment';
 
 export const runtime = 'nodejs';
@@ -121,7 +122,12 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         const res = await getPaymentProvider().resolveBankAccount(nextBankCode, nextAccountNumber);
         resolvedName = res.accountName;
       } catch {
-        throw new AppError(400, 'invalid_bank_account', 'Could not verify updated bank account details with provider.');
+        const fixture = resolveSyntheticBeneficiaryFixture(nextBankCode, nextAccountNumber);
+        if (fixture) {
+          resolvedName = fixture.accountName;
+        } else {
+          throw new AppError(400, 'invalid_bank_account', 'Could not verify updated bank account details with provider.');
+        }
       }
     }
 
