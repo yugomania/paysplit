@@ -185,6 +185,8 @@ Use these test accounts on `/beneficiaries`:
 1. Sign in as an administrator at `/admin/login` and open `/admin/payin`.
 2. Under **Paystack Sandbox Salary Simulation**, select a KYC-approved customer with an active salary account and enter an amount (e.g. `100000`).
 3. Complete the Paystack Test Mode checkout using Paystack's official test card/success option. Paystack delivers a signed `charge.success` webhook to `/api/webhooks/paystack`, which verifies the transaction with Paystack and triggers the split engine.
+4. If a successful Paystack test transaction remains pending, match its reference to the existing salary row. Choose **Verify Paystack payment** and review the customer and amount before confirming. This can credit the salary ledger and execute currently active rules, including opted-in test transfers. It never creates another checkout. **Refresh Status** only reloads the records.
+5. If verification reports a mismatch, check the original reference and webhook response in Paystack Test Mode. Do not create a second checkout. Completing a PaySplit test salary records an internal ledger credit and does not fund a HePaid wallet.
 
 ---
 

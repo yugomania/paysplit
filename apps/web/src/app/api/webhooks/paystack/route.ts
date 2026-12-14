@@ -1,9 +1,9 @@
-import { inArray } from 'drizzle-orm';
-import { isZenithTransfer, zenithPurpose } from '@/server/providers/zenith-test';
+import { settleTestSalary } from '@/server/paystack-salary';
+import { isZenithTransfer } from '@/server/providers/zenith-test';
 import { refreshZenithTransfer } from '@/server/split-service';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { TransferStatus } from '@paysplit/core';
-import { auditLogs, paystackSalarySimulations, salaryAccounts, webhookEvents, withAdminTx } from '@/server/db';
+import { auditLogs, salaryAccounts, webhookEvents, withAdminTx } from '@/server/db';
 import { paystackProvider } from '@/server/providers/paystack';
 import { applyTransferOutcome, confirmSalaryCredit } from '@/server/split-service';
 import { assertPaystackSimulationEnabled } from '@/server/sandbox-config';
@@ -109,90 +109,8 @@ export async function POST(req: Request) {
           return Response.json({ received: true, ignored: 'simulation_disabled' }, { status: 200 });
         }
 
-        const claimed = await withAdminTx(async (tx) => {
-          const [row] = await tx
-            .update(paystackSalarySimulations)
-            .set({ status: 'PROCESSING' })
-            .where(
-              and(
-                eq(paystackSalarySimulations.reference, verified.reference),
-                eq(paystackSalarySimulations.status, 'PENDING'),
-                inArray(paystackSalarySimulations.purpose, ['SANDBOX_SALARY_SIMULATION', zenithPurpose]),
-                eq(paystackSalarySimulations.amountMinor, verified.amountMinor),
-                eq(paystackSalarySimulations.currency, verified.currency),
-              ),
-            )
-            .returning();
-          return row ?? null;
-        });
-
-        if (!claimed) {
-          return Response.json({ received: true, duplicateOrMismatch: true }, { status: 200 });
-        }
-
-        try {
-          const outcome = await confirmSalaryCredit({
-            userId: claimed.targetUserId,
-            providerEventId: dedupeEventId,
-            providerTxRef: verified.reference,
-            amountMinor: verified.amountMinor,
-            feeMinor: 0n,
-            payCycleKeyOverride: `sim_${claimed.id}`,
-            sender: {
-              source: 'paystack_sandbox_salary_simulation',
-              zenithPayout: claimed.purpose === zenithPurpose,
-              customer: payload.data.customer,
-            },
-          });
-
-          await withAdminTx(async (tx) => {
-            await tx
-              .update(paystackSalarySimulations)
-              .set({
-                status: 'COMPLETED',
-                salaryCreditId: outcome.creditId,
-                executionId: outcome.executionId,
-                completedAt: new Date(),
-              })
-              .where(eq(paystackSalarySimulations.id, claimed.id));
-
-            await tx.insert(auditLogs).values({
-              actorUserId: claimed.adminUserId,
-              action: 'SANDBOX_SALARY_SIMULATION_COMPLETED',
-              targetType: 'paystack_salary_simulation',
-              targetId: claimed.id,
-              metadata: {
-                targetUserId: claimed.targetUserId,
-                reference: verified.reference,
-                amountMinor: verified.amountMinor.toString(),
-                salaryCreditId: outcome.creditId,
-                executionId: outcome.executionId,
-              },
-            });
-          });
-
-          return Response.json(
-            {
-              received: true,
-              salarySimulationCompleted: true,
-              simulationId: claimed.id,
-              salaryCreditId: outcome.creditId,
-              executionId: outcome.executionId,
-            },
-            { status: 200 },
-          );
-        } catch (simErr) {
-          await withAdminTx((tx) =>
-            tx
-              .update(paystackSalarySimulations)
-              .set({
-                status: 'PENDING',
-                failureReason: simErr instanceof Error ? simErr.message : 'Simulation credit failed',
-              })
-              .where(eq(paystackSalarySimulations.id, claimed.id)),
-          ).catch(() => {});
-          throw simErr;
-        }
+        const result = await settleTestSalary(verified);
+        return Response.json({ received: true, ...(result ?? { duplicateOrMismatch: true }) });
       }
 
       const isDevCheckout = meta.kind === 'dev_checkout_test';

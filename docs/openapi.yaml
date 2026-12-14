@@ -644,6 +644,28 @@ paths:
                 zenithPayout: { type: boolean, default: false, description: Route matching Zenith fixture rules to Paystack Test Mode }
       responses:
         '201': { description: Checkout authorization URL }
+  /api/admin/salary-simulation/verify:
+    post:
+      tags: [Admin]
+      summary: Verify an existing test checkout and process a matching pending salary once
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id: { type: string, format: uuid }
+      responses:
+        '200': { description: Current salary simulation status }
+        '403': { description: Administrator or origin check failed }
+        '404': { description: Unknown checkout or unavailable mode }
+        '409': { description: Unconfirmed or mismatched payment }
+        '429': { description: Too many attempts }
+        '502': { description: Verification unavailable }
   /api/admin/transfers/{id}/verify:
     parameters:
       - in: path

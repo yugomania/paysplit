@@ -1,3 +1,4 @@
+import { POST as recoverSalary } from '@/app/api/admin/salary-simulation/verify/route';
 import * as auth from '@/server/auth';
 import { POST as simulate } from '@/app/api/admin/transfers/[id]/simulate/route';
 import { POST as verify } from '@/app/api/admin/transfers/[id]/verify/route';
@@ -13,6 +14,7 @@ import { eq } from 'drizzle-orm';
 import { encryptString, hashPassword } from '@/server/crypto';
 import {
   beneficiaries,
+  salaryCredits,
   transfers,
   kycProfiles,
   ledgerTransactions,
@@ -521,6 +523,60 @@ describe('Prompt 08B: Paystack Provider, Webhook Security & Split Simulation', (
       expect(spy).toHaveBeenCalledTimes(3);
     } finally {
       spy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+  it('recovers a missed salary webhook once on a customer without rules and rejects mismatched verification', async () => {
+    vi.stubEnv('APP_ENV', 'assessment');
+    vi.stubEnv('SANDBOX_SIMULATION_ENABLED', 'true');
+    vi.stubEnv('PAYSTACK_PUBLIC_KEY', 'pk_test_dummy');
+    vi.stubEnv('PAYSTACK_SECRET_KEY', 'sk_test_dummy');
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://localhost:3000');
+    const admin = vi.spyOn(auth, 'requireAdmin').mockResolvedValue({
+      id:userId, email:'admin@example.com', role:'ADMIN', firstName:'Test', lastName:'Admin',
+      country:'NG', phone:null, emailVerified:true, kycStatus:'APPROVED',
+    });
+    const verifyCharge = vi.spyOn(paystackProvider, 'verifyTransaction');
+    try {
+      const reference = 'ps_salsim_' + crypto.randomUUID();
+      createdEventIds.push('ps_charge.success_' + reference);
+      const [sim] = await withAdminTx(async tx => {
+        await tx.update(splitRules).set({status:'PAUSED'}).where(eq(splitRules.userId,userId));
+        return tx.insert(paystackSalarySimulations).values({
+          adminUserId:userId, targetUserId:userId, amountMinor:10_000_000n, reference,
+        }).returning();
+      });
+      const call = (origin = 'http://localhost:3000') => recoverSalary(new Request('http://localhost:3000/api/admin/salary-simulation/verify', {
+        method:'POST', headers:{origin,'content-type':'application/json'}, body:JSON.stringify({id:sim!.id}),
+      }));
+      const balance = async () => (await withAdminTx(tx => getUserBalances(tx,userId))).salaryAvailableMinor;
+      const before = await balance();
+      const charge = { reference, domain:'test', status:'success', currency:'NGN', amountMinor:10_000_000n,
+        customerEmail:'test@example.com', channel:'card', metadata:{kind:'sandbox_salary_simulation',
+          simulationId:sim!.id,targetUserId:userId,purpose:sim!.purpose} };
+      expect((await call('https://wrong.example')).status).toBe(403);
+      for (const mismatch of [{domain:'live'}, {status:'pending'}, {amountMinor:1n}, {reference:'different'},
+        {metadata:{...charge.metadata,targetUserId:crypto.randomUUID()}}]) {
+        verifyCharge.mockResolvedValueOnce({...charge,...mismatch});
+        expect((await call()).status).toBe(409);
+      }
+      expect(await balance()).toBe(before);
+      verifyCharge.mockResolvedValue(charge);
+      const replies = await Promise.all([call(),call()]);
+      expect(replies.map(r=>r.status)).toEqual([200,200]);
+      expect((await (await call()).json()).data.status).toBe('COMPLETED');
+      const raw = JSON.stringify({event:'charge.success',data:{reference,domain:'test'}});
+      const late = await paystackWebhookPost(new Request('http://localhost:3000/api/webhooks/paystack', {
+        method:'POST', headers:{'paystack-signature':signPaystackV2(raw,testSecret)},body:raw,
+      }));
+      expect(late.status).toBe(200);
+      expect(await balance()).toBe(before + charge.amountMinor);
+      const credits = await withAdminTx(tx => tx.select().from(salaryCredits).where(eq(salaryCredits.providerTxRef,reference)));
+      expect(credits).toHaveLength(1);
+      expect(credits[0]?.userId).toBe(userId);
+    } finally {
+      admin.mockRestore();
+      verifyCharge.mockRestore();
       vi.unstubAllEnvs();
     }
   });

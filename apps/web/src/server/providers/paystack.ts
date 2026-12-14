@@ -157,6 +157,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
   }
 
   async verifyTransaction(reference: string): Promise<{
+    domain?: string;
     reference: string;
     status: string;
     amountMinor: bigint;
@@ -166,6 +167,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
     channel: string | null;
   }> {
     const dto = await this.request<{
+      domain?: string;
       reference: string;
       status: string;
       amount: number;
@@ -174,13 +176,18 @@ export class PaystackPaymentProvider implements PaymentProvider {
       customer?: { email?: string };
       metadata?: Record<string, unknown>;
     }>('GET', `/transaction/verify/${encodeURIComponent(reference)}`);
+    let metadata = dto.metadata ?? null;
+    if (typeof metadata === 'string') {
+      try { metadata = JSON.parse(metadata); } catch { metadata = null; }
+    }
     return {
+      domain: dto.domain,
       reference: dto.reference,
       status: dto.status,
       amountMinor: BigInt(dto.amount),
       currency: dto.currency,
       customerEmail: dto.customer?.email ?? null,
-      metadata: dto.metadata ?? null,
+      metadata,
       channel: dto.channel ?? null,
     };
   }

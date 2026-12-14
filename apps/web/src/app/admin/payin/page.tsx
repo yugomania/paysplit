@@ -101,6 +101,7 @@ function AdminPayinContent() {
   const [amountNaira, setAmountNaira] = useState('200000');
   const [simAmountNaira, setSimAmountNaira] = useState('100000');
   const [zenithPayout, setZenithPayout] = useState(false);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [simSubmitting, setSimSubmitting] = useState(false);
   const [latestSim, setLatestSim] = useState<{ reference: string; authorizationUrl: string; amountMinor: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -117,6 +118,25 @@ function AdminPayinContent() {
       setSimEnabled(false);
     }
   }, []);
+
+  async function verifySalary(sim: SimulationDto) {
+    if (verifyingId || !window.confirm(
+      `Verify ${formatKobo(sim.amountMinor)} for ${sim.targetEmail} (${sim.reference})? A confirmed payment will credit this customer and run the active split rules. No new checkout will be created.`
+    )) return;
+    setVerifyingId(sim.id);
+    try {
+      const result = await apiFetch<{status: string}>('/api/admin/salary-simulation/verify', {
+        method: 'POST', body: JSON.stringify({id: sim.id}),
+      });
+      if (result.status === 'COMPLETED') toast('success', 'Salary credited. Review the customer transactions and split details.');
+      else toast('error', 'Checkout status: ' + result.status + '. Refresh this row before retrying.');
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Unable to verify salary. Check this reference again later.');
+    } finally {
+      await loadSimulations();
+      setVerifyingId(null);
+    }
+  }
 
   const load = useCallback(async () => {
     setError(null);
@@ -256,7 +276,7 @@ function AdminPayinContent() {
                   {formatKobo(latestSim.amountMinor)})
                 </p>
                 <p className="mt-0.5 text-ink-muted">
-                  Complete Paystack Test Checkout with the Success card option, then return here and refresh status.
+                  Complete Paystack Test Checkout with the Success card option, then refresh status. If still pending, use Verify Paystack payment on that row.
                 </p>
               </div>
               <a
@@ -277,7 +297,7 @@ function AdminPayinContent() {
                 Recent Sandbox Salary Simulations
               </p>
               <div className="divide-y divide-surface-divider rounded-[12px] border border-surface-divider bg-white px-3 text-sm">
-                {simulations.slice(0, 8).map((sim) => (
+                {simulations.map((sim) => (
                   <div
                     key={sim.id}
                     className={`py-3 ${simRefParam && sim.reference === simRefParam ? 'bg-brand-50/40 -mx-3 px-3' : ''}`}
@@ -295,6 +315,10 @@ function AdminPayinContent() {
                         <StatusBadge status={sim.status} />
                       </div>
                     </div>
+                    {sim.status === 'PENDING' && (
+                      <Button size="sm" variant="outline" disabled={!!verifyingId} loading={verifyingId === sim.id}
+                        onClick={() => void verifySalary(sim)}>Verify Paystack payment</Button>
+                    )}
                     {sim.purpose === 'PAYSTACK_ZENITH_TEST' && sim.salaryCreditId && (
                       <Link className="text-sm underline" href={`/admin/transactions/${sim.salaryCreditId}`}>
                         Check Paystack test payout or approve OTP
