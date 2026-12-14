@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import { nextExpectedDate } from '@paysplit/core';
 import { kycProfiles, kycSecrets, salaryAccounts, salaryCredits, withTenantTx } from '@/server/db';
 import { decryptSecret } from '@/server/crypto';
@@ -33,7 +33,7 @@ export async function GET() {
                 providerWalletId: snap.providerWalletId,
                 updatedAt: new Date(),
               })
-              .where(eq(salaryAccounts.id, acct!.id))
+              .where(and(eq(salaryAccounts.id, acct!.id), ne(salaryAccounts.status, 'ACTIVE')))
               .returning();
             if (snap.status === 'ACTIVE') {
               await tx.delete(kycSecrets).where(eq(kycSecrets.userId, user.id));
@@ -125,42 +125,88 @@ export async function POST(req: Request) {
     const idNumber = decryptSecret(secretRow);
     const walletRef = `ps_w_${user.id.replace(/-/g, '')}`;
 
-    const snapshot = await getPaymentProvider().createSalaryWallet({
-      reference: walletRef,
-      userId: user.id,
-      email: user.email,
-      name: `${user.firstName} ${user.lastName}`,
-      idType: secretRow.idType as 'BVN' | 'NIN',
-      idNumber,
+    // Atomically claim a single in-flight PENDING slot per user before calling the external provider,
+    // without holding a DB transaction open across the network request.
+    const claim = await withTenantTx(user.id, async (tx) => {
+      if (!existing) {
+        const inserted = await tx
+          .insert(salaryAccounts)
+          .values({
+            userId: user.id,
+            providerWalletRef: walletRef,
+            currency: 'NGN',
+            status: 'PENDING',
+            accounts: [],
+          })
+          .onConflictDoNothing({ target: salaryAccounts.userId })
+          .returning();
+        if (inserted[0]) return { claimed: true as const, row: inserted[0] };
+      } else if (existing.status === 'FAILED') {
+        const updated = await tx
+          .update(salaryAccounts)
+          .set({ status: 'PENDING', failureReason: null, updatedAt: new Date() })
+          .where(and(eq(salaryAccounts.userId, user.id), eq(salaryAccounts.status, 'FAILED')))
+          .returning();
+        if (updated[0]) return { claimed: true as const, row: updated[0] };
+      }
+
+      const [winner] = await tx.select().from(salaryAccounts).where(eq(salaryAccounts.userId, user.id)).limit(1);
+      return { claimed: false as const, row: winner! };
     });
 
+    if (!claim.claimed) {
+      return jsonOk({
+        id: claim.row.id,
+        providerWalletRef: claim.row.providerWalletRef,
+        status: claim.row.status,
+        accounts: claim.row.accounts,
+        expectedDayOfMonth: claim.row.expectedDayOfMonth,
+      });
+    }
+
+    let snapshot;
+    try {
+      snapshot = await getPaymentProvider().createSalaryWallet({
+        reference: walletRef,
+        userId: user.id,
+        email: user.email,
+        name: `${user.firstName} ${user.lastName}`,
+        idType: secretRow.idType as 'BVN' | 'NIN',
+        idNumber,
+      });
+    } catch (providerErr) {
+      const msg = providerErr instanceof Error ? providerErr.message : 'Account creation failed';
+      await withTenantTx(user.id, (tx) =>
+        tx
+          .update(salaryAccounts)
+          .set({ status: 'FAILED', failureReason: msg, updatedAt: new Date() })
+          .where(and(eq(salaryAccounts.userId, user.id), eq(salaryAccounts.status, 'PENDING'))),
+      ).catch(() => {});
+      throw providerErr;
+    }
+
     const saved = await withTenantTx(user.id, async (tx) => {
-      const [row] = await tx
-        .insert(salaryAccounts)
-        .values({
-          userId: user.id,
-          providerWalletRef: snapshot.reference,
+      const updated = await tx
+        .update(salaryAccounts)
+        .set({
           providerWalletId: snapshot.providerWalletId,
-          currency: 'NGN',
           status: snapshot.status,
           accounts: snapshot.accounts,
+          failureReason: null,
+          updatedAt: new Date(),
         })
-        .onConflictDoUpdate({
-          target: salaryAccounts.userId,
-          set: {
-            providerWalletId: snapshot.providerWalletId,
-            status: snapshot.status,
-            accounts: snapshot.accounts,
-            updatedAt: new Date(),
-          },
-        })
+        .where(and(eq(salaryAccounts.userId, user.id), ne(salaryAccounts.status, 'ACTIVE')))
         .returning();
 
-      // Immediately purge raw encrypted BVN/NIN once the wallet is provisioned.
-      if (snapshot.status === 'ACTIVE') {
+      const row =
+        updated[0] ??
+        (await tx.select().from(salaryAccounts).where(eq(salaryAccounts.userId, user.id)).limit(1))[0]!;
+
+      // Immediately purge raw encrypted BVN/NIN once the wallet is ACTIVE.
+      if (row.status === 'ACTIVE') {
         await tx.delete(kycSecrets).where(eq(kycSecrets.userId, user.id));
       }
-      return row!;
+      return row;
     });
 
     await writeAuditLog({
