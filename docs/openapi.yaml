@@ -82,6 +82,7 @@ paths:
     get:
       tags: [Internal Scheduler]
       summary: Service health check
+      security: []
       responses:
         '200':
           description: Service healthy
@@ -89,6 +90,7 @@ paths:
     post:
       tags: [Auth]
       summary: Register customer account and queue verification email
+      security: []
       requestBody:
         required: true
         content:
@@ -110,6 +112,7 @@ paths:
     post:
       tags: [Auth]
       summary: Verify customer email using single-use token
+      security: []
       requestBody:
         required: true
         content:
@@ -126,6 +129,7 @@ paths:
     post:
       tags: [Auth]
       summary: Resend verification email (rate-limited)
+      security: []
       requestBody:
         required: true
         content:
@@ -141,6 +145,7 @@ paths:
     post:
       tags: [Auth]
       summary: Authenticate customer or administrator and issue session cookie
+      security: []
       requestBody:
         required: true
         content:
@@ -166,6 +171,7 @@ paths:
     post:
       tags: [Auth]
       summary: Request password reset email (role-aware reset link)
+      security: []
       requestBody:
         required: true
         content:
@@ -181,6 +187,7 @@ paths:
     post:
       tags: [Auth]
       summary: Reset password with single-use token and revoke all prior sessions
+      security: []
       requestBody:
         required: true
         content:
@@ -450,7 +457,7 @@ paths:
       summary: Generate signed preview and token for manual Run Split Now
       security: [{ sessionCookie: [] }]
       responses:
-        '200': { description: Planned allocations, remaining balance, and previewToken }
+        '200': { description: 'Planned allocations, remaining balance, and previewToken' }
   /api/splits/run-now:
     post:
       tags: [Split Rules & Executions]
