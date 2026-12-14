@@ -6,6 +6,7 @@ import { checkRateLimit, writeAuditLog } from '@/server/auth';
 import { jsonError, jsonOk, parseJsonBody } from '@/server/http';
 import { getPublicEnv } from '@/lib/public-env';
 import { drainEmailOutbox, enqueueEmail } from '@/server/providers/email';
+import { EMAIL_VERIFICATION_EXPIRY_MINUTES, getEmailVerificationExpiresAt } from '@/server/auth-tokens';
 
 export const runtime = 'nodejs';
 
@@ -67,7 +68,7 @@ export async function POST(req: Request) {
       userId: created.id,
       purpose: 'VERIFY_EMAIL',
       tokenHash: sha256Hex(rawToken),
-      expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
+      expiresAt: getEmailVerificationExpiresAt(),
     });
 
     const appUrl = getPublicEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, '');
@@ -78,8 +79,8 @@ export async function POST(req: Request) {
       toEmail: email,
       template: 'VERIFY_EMAIL',
       subject: 'Welcome to PaySplit — Verify your email',
-      html: `<p>Hi ${firstName},</p><p>Welcome to PaySplit! Please verify your email address:</p><p><a href="${verifyUrl}">Verify Email</a></p><p>This link expires in 24 hours.</p>`,
-      text: `Hi ${firstName}, verify your PaySplit email: ${verifyUrl}`,
+      html: `<p>Hi ${firstName},</p><p>Welcome to PaySplit! Please verify your email address:</p><p><a href="${verifyUrl}">Verify Email</a></p><p>This verification link expires in ${EMAIL_VERIFICATION_EXPIRY_MINUTES} minutes. If it expires, you can request a new link.</p>`,
+      text: `Hi ${firstName}, verify your PaySplit email: ${verifyUrl}\n\nThis verification link expires in ${EMAIL_VERIFICATION_EXPIRY_MINUTES} minutes. If it expires, you can request a new link.`,
     });
 
     await drainEmailOutbox(5).catch(() => null);

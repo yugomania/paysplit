@@ -65,9 +65,9 @@ export async function POST(req: Request) {
       await tx.insert(notifications).values({
         userId: user.id,
         kind: approved ? 'KYC_APPROVED' : result.status === 'REJECTED' ? 'KYC_REJECTED' : 'KYC_UPDATE',
-        title: approved ? 'KYC Verification Approved' : 'KYC Verification Update',
+        title: approved ? 'Identity Verification Successful' : 'Identity Verification Update',
         body: approved
-          ? 'Your identity and liveness verification succeeded. You can now provision your salary account and activate split rules.'
+          ? 'Your identity has been verified. You can now create your dedicated salary account and set up your salary splits.'
           : `Your verification status is ${result.status}. ${result.reason ?? ''}`.trim(),
       });
     });

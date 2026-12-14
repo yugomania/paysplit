@@ -6,6 +6,7 @@ import { checkRateLimit, writeAuditLog } from '@/server/auth';
 import { jsonError, jsonOk, parseJsonBody } from '@/server/http';
 import { getPublicEnv } from '@/lib/public-env';
 import { drainEmailOutbox, enqueueEmail } from '@/server/providers/email';
+import { EMAIL_VERIFICATION_EXPIRY_MINUTES, getEmailVerificationExpiresAt } from '@/server/auth-tokens';
 
 export const runtime = 'nodejs';
 
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
           userId: u.id,
           purpose: 'VERIFY_EMAIL',
           tokenHash: sha256Hex(rawToken),
-          expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
+          expiresAt: getEmailVerificationExpiresAt(),
         });
       });
 
@@ -45,8 +46,8 @@ export async function POST(req: Request) {
         toEmail: u.email,
         template: 'VERIFY_EMAIL',
         subject: 'Verify your PaySplit email',
-        html: `<p>Hi ${u.firstName},</p><p>Here is your new email verification link:</p><p><a href="${verifyUrl}">Verify Email</a></p>`,
-        text: `Hi ${u.firstName}, verify your email: ${verifyUrl}`,
+        html: `<p>Hi ${u.firstName},</p><p>Here is your new email verification link:</p><p><a href="${verifyUrl}">Verify Email</a></p><p>This verification link expires in ${EMAIL_VERIFICATION_EXPIRY_MINUTES} minutes. If it expires, you can request a new link.</p>`,
+        text: `Hi ${u.firstName}, verify your email: ${verifyUrl}\n\nThis verification link expires in ${EMAIL_VERIFICATION_EXPIRY_MINUTES} minutes. If it expires, you can request a new link.`,
       });
       await drainEmailOutbox(3).catch(() => null);
       await writeAuditLog({ actorUserId: u.id, action: 'VERIFICATION_RESENT', targetType: 'user', targetId: u.id });

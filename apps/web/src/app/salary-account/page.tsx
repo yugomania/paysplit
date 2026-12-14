@@ -7,6 +7,7 @@ import { apiFetch, formatDate, formatKobo } from '@/lib/api-client';
 import { AppShell, useAuthUser } from '@/components/layouts/AppShell';
 import { Button, Card, ErrorBanner, Input, LoadingSkeleton, StatCard, StatusBadge } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
+import { SALARY_ACCOUNT_COPY, getSalaryAccountStatusMessage } from '@/lib/salary-account-status';
 
 interface SalaryAccountDto {
   id: string;
@@ -33,7 +34,7 @@ function SalaryAccountContent() {
   const { toast } = useToast();
   const [acct, setAcct] = useState<SalaryAccountDto | null>(null);
   const [loading, setLoading] = useState(true);
-  const [provisioning, setProvisioning] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [day, setDay] = useState('25');
   const [savingDay, setSavingDay] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,17 +56,24 @@ function SalaryAccountContent() {
     void load();
   }, [load]);
 
-  async function handleProvision() {
-    setProvisioning(true);
+  async function handleCreateAccount() {
+    if (creating || acct?.status === 'PENDING' || acct?.status === 'ACTIVE') return;
+    setCreating(true);
     setError(null);
     try {
-      await apiFetch('/api/salary-account', { method: 'POST', body: JSON.stringify({}) });
-      toast('success', 'Salary collection account provisioned!');
+      const created = await apiFetch<SalaryAccountDto>('/api/salary-account', { method: 'POST', body: JSON.stringify({}) });
+      if (created.status === 'ACTIVE') {
+        toast('success', getSalaryAccountStatusMessage('ACTIVE'));
+      } else if (created.status === 'PENDING') {
+        toast('info', getSalaryAccountStatusMessage('PENDING'));
+      } else {
+        setError(getSalaryAccountStatusMessage('FAILED'));
+      }
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Provisioning failed');
+      setError(err instanceof Error ? err.message : getSalaryAccountStatusMessage('FAILED'));
     } finally {
-      setProvisioning(false);
+      setCreating(false);
     }
   }
 
@@ -110,11 +118,11 @@ function SalaryAccountContent() {
         <Card className="border-accent-500/30 bg-accent-50">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-ink">
-              KYC approval is required before provisioning your dedicated salary collection account (current status:{' '}
-              <strong>{user.kycStatus}</strong>).
+              Identity verification is required before creating your dedicated salary account (current status:{' '}
+              <strong>{user.kycStatus.replace(/_/g, ' ')}</strong>).
             </p>
             <Link href="/onboarding/kyc">
-              <Button size="sm">Complete KYC</Button>
+              <Button size="sm">Verify Identity</Button>
             </Link>
           </div>
         </Card>
@@ -124,13 +132,18 @@ function SalaryAccountContent() {
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold text-ink">Provision Dedicated Salary Account</h2>
-              <p className="text-sm text-ink-muted">
-                Generate a dedicated Nigerian virtual bank account linked to your PaySplit ledger.
+              <h2 className="text-lg font-semibold text-ink">{SALARY_ACCOUNT_COPY.heading}</h2>
+              <p className="text-sm text-ink-muted">{SALARY_ACCOUNT_COPY.description}</p>
+              <p className="text-xs font-medium text-ink-subtle">
+                {getSalaryAccountStatusMessage(creating ? 'LOADING' : 'NOT_CREATED')}
               </p>
             </div>
-            <Button loading={provisioning} disabled={user.kycStatus !== 'APPROVED'} onClick={handleProvision}>
-              Provision Salary Account
+            <Button
+              loading={creating}
+              disabled={creating || user.kycStatus !== 'APPROVED'}
+              onClick={handleCreateAccount}
+            >
+              {creating ? SALARY_ACCOUNT_COPY.creatingLabel : SALARY_ACCOUNT_COPY.createButton}
             </Button>
           </div>
         </Card>
@@ -163,9 +176,20 @@ function SalaryAccountContent() {
               <StatusBadge status={acct.status} />
             </div>
 
-            {acct.failureReason && (
-              <div className="mt-4">
-                <ErrorBanner message={acct.failureReason} />
+            {acct.status === 'ACTIVE' && (
+              <p className="mt-3 text-sm font-medium text-success">{getSalaryAccountStatusMessage('ACTIVE')}</p>
+            )}
+            {acct.status === 'PENDING' && (
+              <div className="mt-4 rounded-sm border border-brand-500/20 bg-brand-50 p-3 text-sm text-brand-700">
+                {getSalaryAccountStatusMessage('PENDING')}
+              </div>
+            )}
+            {acct.status === 'FAILED' && (
+              <div className="mt-4 space-y-3">
+                <ErrorBanner message={acct.failureReason || getSalaryAccountStatusMessage('FAILED')} />
+                <Button loading={creating} disabled={creating} onClick={handleCreateAccount}>
+                  {creating ? SALARY_ACCOUNT_COPY.creatingLabel : SALARY_ACCOUNT_COPY.createButton}
+                </Button>
               </div>
             )}
 

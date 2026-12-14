@@ -138,7 +138,7 @@ function KycContent() {
       });
       await Promise.all([loadKyc(), refreshUser()]);
       if (res.status === 'APPROVED') {
-        toast('success', 'KYC approved! You can now provision your salary collection account.');
+        toast('success', 'Identity Verification Successful! You can now create your salary account.');
       } else {
         toast('info', `KYC status updated: ${res.status}`);
       }
@@ -219,11 +219,17 @@ function KycContent() {
 
         {kyc?.status === 'APPROVED' && (
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-success/25 bg-success-bg p-4">
-            <div className="flex items-center gap-2.5 text-sm text-ink">
-              <CheckCircle2 className="h-5 w-5 text-success" />
-              <span>Your identity is verified. Provision your dedicated salary collection account next.</span>
+            <div className="space-y-1 text-sm text-ink">
+              <div className="flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="h-5 w-5 text-success" />
+                <span>Identity Verification Successful</span>
+              </div>
+              <p className="text-xs text-ink-muted">
+                Your identity has been verified. You can now create your dedicated salary account and set up your salary
+                splits.
+              </p>
             </div>
-            <Button onClick={() => router.push('/salary-account')}>Provision Salary Account</Button>
+            <Button onClick={() => router.push('/salary-account')}>Set Up Salary Account</Button>
           </div>
         )}
       </Card>

@@ -218,10 +218,13 @@ export function StatusBadge({ status }: { status: string }) {
     Icon = PauseCircle;
   }
 
+  const displayStatus =
+    s === 'NOT_PROVISIONED' || s === 'NOT_CREATED' ? 'Not Created' : status.replace(/_/g, ' ');
+
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${style}`}>
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span>{status.replace(/_/g, ' ')}</span>
+      <span>{displayStatus}</span>
     </span>
   );
 }

@@ -43,7 +43,17 @@ function AdminResetPasswordForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {error && <ErrorBanner message={error} />}
+      {error && (
+        <div className="space-y-3">
+          <ErrorBanner message={error} />
+          <Link
+            href="/admin/forgot-password"
+            className="inline-flex h-10 w-full items-center justify-center rounded-sm border border-surface-border bg-white px-4 text-sm font-medium text-brand-600 transition-colors hover:bg-surface-muted"
+          >
+            Request New Reset Link
+          </Link>
+        </div>
+      )}
       <Input label="Reset token" required value={token} onChange={(e) => setToken(e.target.value)} />
       <PasswordInput
         label="New password"

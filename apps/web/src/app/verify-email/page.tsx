@@ -122,7 +122,7 @@ function VerifyEmailContent() {
           required
         />
         <Button type="submit" variant="outline" loading={resending} className="w-full">
-          Resend verification email
+          Resend Verification Email
         </Button>
       </form>
     </div>

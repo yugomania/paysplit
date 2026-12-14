@@ -89,7 +89,7 @@ paths:
   /api/auth/register:
     post:
       tags: [Auth]
-      summary: Register customer account and queue verification email
+      summary: Register customer account and queue 30-minute verification email
       security: []
       requestBody:
         required: true
@@ -111,7 +111,7 @@ paths:
   /api/auth/verify-email:
     post:
       tags: [Auth]
-      summary: Verify customer email using single-use token
+      summary: Verify customer email using single-use 30-minute token
       security: []
       requestBody:
         required: true
@@ -128,7 +128,7 @@ paths:
   /api/auth/resend-verification:
     post:
       tags: [Auth]
-      summary: Resend verification email (rate-limited)
+      summary: Resend 30-minute verification email (rate-limited, invalidates prior tokens)
       security: []
       requestBody:
         required: true
@@ -170,7 +170,7 @@ paths:
   /api/auth/forgot-password:
     post:
       tags: [Auth]
-      summary: Request password reset email (role-aware reset link)
+      summary: Request 15-minute password reset email (role-aware reset link)
       security: []
       requestBody:
         required: true
@@ -186,7 +186,7 @@ paths:
   /api/auth/reset-password:
     post:
       tags: [Auth]
-      summary: Reset password with single-use token and revoke all prior sessions
+      summary: Reset password with single-use 15-minute token and revoke all prior sessions
       security: []
       requestBody:
         required: true

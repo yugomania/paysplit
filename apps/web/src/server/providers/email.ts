@@ -1,7 +1,7 @@
 import nodemailer, { type Transporter } from 'nodemailer';
-import { eq, sql } from 'drizzle-orm';
-import { db, emailOutbox, notificationPreferences, withTenantTx } from '../db';
-import { decryptString, encryptString } from '../crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import { db, emailOutbox, emailTokens, notificationPreferences, withTenantTx } from '../db';
+import { decryptString, encryptString, sha256Hex } from '../crypto';
 import type { EmailProvider } from './ports';
 
 const SENSITIVE_TEMPLATES = new Set(['VERIFY_EMAIL', 'PASSWORD_RESET']);
@@ -150,6 +150,36 @@ export async function drainEmailOutbox(limit = 10): Promise<{ sent: number; fail
     for (const row of pending) {
       const { html, text } = decryptOutboxPayload(row.payload);
       const isSensitive = SENSITIVE_TEMPLATES.has(row.template);
+      if (isSensitive) {
+        const tokenMatch = text.match(/token=([^\s&<>"']+)/);
+        if (tokenMatch?.[1]) {
+          let rawToken = tokenMatch[1];
+          try {
+            rawToken = decodeURIComponent(rawToken);
+          } catch {
+            // keep rawToken as-is if malformed
+          }
+          const expectedPurpose = row.template === 'VERIFY_EMAIL' ? 'VERIFY_EMAIL' : 'RESET_PASSWORD';
+          const [tok] = await tx
+            .select({ usedAt: emailTokens.usedAt, expiresAt: emailTokens.expiresAt })
+            .from(emailTokens)
+            .where(and(eq(emailTokens.tokenHash, sha256Hex(rawToken)), eq(emailTokens.purpose, expectedPurpose)))
+            .limit(1);
+          if (tok && (tok.usedAt !== null || tok.expiresAt.getTime() <= Date.now())) {
+            await tx
+              .update(emailOutbox)
+              .set({
+                status: 'FAILED',
+                attempts: sql`${emailOutbox.attempts} + 1`,
+                lastError: 'Superseded or expired authentication token',
+                payload: { redacted: true, template: row.template },
+              })
+              .where(eq(emailOutbox.id, row.id));
+            failed++;
+            continue;
+          }
+        }
+      }
       try {
         await emailProvider.send({
           to: row.toEmail,

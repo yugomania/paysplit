@@ -6,6 +6,7 @@ import { checkRateLimit, writeAuditLog } from '@/server/auth';
 import { jsonError, jsonOk, parseJsonBody } from '@/server/http';
 import { getPublicEnv } from '@/lib/public-env';
 import { drainEmailOutbox, enqueueEmail } from '@/server/providers/email';
+import { PASSWORD_RESET_EXPIRY_MINUTES, getPasswordResetExpiresAt } from '@/server/auth-tokens';
 
 export const runtime = 'nodejs';
 
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
           userId: u.id,
           purpose: 'RESET_PASSWORD',
           tokenHash: sha256Hex(rawToken),
-          expiresAt: new Date(Date.now() + 1000 * 60 * 60), // 1 hour
+          expiresAt: getPasswordResetExpiresAt(),
         });
       });
 
@@ -46,8 +47,8 @@ export async function POST(req: Request) {
         toEmail: u.email,
         template: 'PASSWORD_RESET',
         subject: 'Reset your PaySplit password',
-        html: `<p>Hi ${u.firstName},</p><p>Click below to reset your password (expires in 1 hour):</p><p><a href="${resetUrl}">Reset Password</a></p>`,
-        text: `Hi ${u.firstName}, reset your PaySplit password: ${resetUrl}`,
+        html: `<p>Hi ${u.firstName},</p><p>Click below to reset your password:</p><p><a href="${resetUrl}">Reset Password</a></p><p>This password reset link expires in ${PASSWORD_RESET_EXPIRY_MINUTES} minutes. If you did not request a password reset, you can safely ignore this email.</p>`,
+        text: `Hi ${u.firstName}, reset your PaySplit password: ${resetUrl}\n\nThis password reset link expires in ${PASSWORD_RESET_EXPIRY_MINUTES} minutes. If you did not request a password reset, you can safely ignore this email.`,
       });
       await drainEmailOutbox(3).catch(() => null);
       await writeAuditLog({ actorUserId: u.id, action: 'PASSWORD_RESET_REQUESTED', targetType: 'user', targetId: u.id });

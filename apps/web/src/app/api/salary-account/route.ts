@@ -97,7 +97,7 @@ export async function POST(req: Request) {
       return acct ?? null;
     });
 
-    if (existing && existing.status === 'ACTIVE') {
+    if (existing && (existing.status === 'ACTIVE' || existing.status === 'PENDING')) {
       return jsonOk({
         id: existing.id,
         providerWalletRef: existing.providerWalletRef,
@@ -117,7 +117,7 @@ export async function POST(req: Request) {
         tx.select().from(kycProfiles).where(eq(kycProfiles.userId, user.id)).limit(1),
       );
       if (!kyc?.idType) {
-        throw new AppError(400, 'kyc_secret_missing', 'Please complete identity verification to provision a salary account.');
+        throw new AppError(400, 'kyc_secret_missing', 'Please complete identity verification before creating your salary account.');
       }
       throw new AppError(400, 'kyc_secret_expired', 'Verification credential expired; please re-submit BVN or NIN.');
     }

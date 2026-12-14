@@ -352,7 +352,7 @@ function DashboardContent() {
           ) : (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-ink-muted">
-                Provision your dedicated virtual account after KYC approval to receive salary pay-ins.
+                Create your salary account after identity verification to receive salary pay-ins.
               </p>
               <Link href="/salary-account">
                 <Button size="sm">Go to Salary Account</Button>

@@ -27,7 +27,7 @@ export async function PATCH(req: Request) {
     });
 
     if (!updated) {
-      throw new AppError(404, 'salary_account_not_found', 'Provision your salary account before setting an expected salary date.');
+      throw new AppError(404, 'salary_account_not_found', 'Create your salary account before setting your expected payday.');
     }
 
     await writeAuditLog({

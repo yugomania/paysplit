@@ -46,7 +46,11 @@ export async function POST(req: Request) {
       .limit(1);
 
     if (!row) {
-      throw new AppError(400, 'invalid_token', 'Password reset link is invalid or has expired.');
+      throw new AppError(
+        400,
+        'invalid_token',
+        'This password reset link has expired or is no longer valid. Request a new link to continue.',
+      );
     }
 
     const newHash = await hashPassword(password);
@@ -58,7 +62,11 @@ export async function POST(req: Request) {
         .returning({ id: emailTokens.id });
 
       if (updated.length === 0) {
-        throw new AppError(400, 'invalid_token', 'Password reset link has already been used.');
+        throw new AppError(
+          400,
+          'invalid_token',
+          'This password reset link has expired or is no longer valid. Request a new link to continue.',
+        );
       }
 
       await tx.update(users).set({ passwordHash: newHash, updatedAt: new Date() }).where(eq(users.id, row.userId));

@@ -70,6 +70,7 @@ flowchart LR
 - **Insufficient Funds:** Rules are **full-or-skip**—if remaining available funds cannot cover a rule's full requested amount, that rule is skipped (`SKIPPED`) and subsequent affordable rules continue; any unallocated remainder stays in `USER_SALARY`.
 - **Double-Entry Ledger:** Every salary deposit, wallet allocation, wallet-to-salary move, transfer hold, settlement, failure release, and reversal posts balanced `DEBIT`/`CREDIT` rows verified by deferred PostgreSQL constraint triggers (`enforce_ledger_transaction_balanced`).
 - **Idempotency & Recovery:** Salary credits deduplicate by `providerEventId` and `payCycleKey`; manual splits require explicit confirmation, `idempotencyKey`, and fresh preview validation; interrupted `CONFIRMED` credits are recovered safely by `recoverInterruptedSalaryCredits()`.
+- **Authentication Token Expiration:** Email verification links (registration and resend) expire in **30 minutes**; customer and administrator password reset links expire in **15 minutes** (configured centrally in `apps/web/src/server/auth-tokens.ts`). Expired or superseded authentication links are blocked from outbox delivery.
 
 ### Practical Split Example (`₦100,000` Salary)
 

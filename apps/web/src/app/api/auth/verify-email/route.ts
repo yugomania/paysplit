@@ -33,7 +33,11 @@ export async function POST(req: Request) {
       .limit(1);
 
     if (!row) {
-      throw new AppError(400, 'invalid_token', 'Verification link is invalid or has expired.');
+      throw new AppError(
+        400,
+        'invalid_token',
+        'This verification link has expired or is no longer valid. Request a new verification email to continue.',
+      );
     }
 
     await db.transaction(async (tx) => {
