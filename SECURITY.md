@@ -27,10 +27,10 @@
 - **Retention & Deletion:** Deleted immediately inside the same transaction once the HePaid salary wallet is provisioned (`ACTIVE`), deleted on KYC `REJECTED`, and purged after 24 hours by `/api/internal/tick` if abandoned.
 - **Biometrics:** Selfie/liveness images are forwarded in-memory to the provider and **never persisted** in the database or object storage.
 
-## 4. Known Limitations & Unverified Live Integrations
-- **Live ZeptoMail SMTP delivery:** Outbox queueing, deduplication, and retry/dead-lettering are automated-tested (`email-outbox.test.ts`); live SMTP delivery remains **unverified** until authorized credentials are confirmed/tested.
-- **Live Dojah KYC:** Dojah adapter (`GET /api/v1/kyc/bvn`, `/nin`, `POST /api/v1/ml/liveness`) is implemented and automated-tested with mocked HTTP; live sandbox verification remains **unverified** until `DOJAH_APP_ID` / `DOJAH_SECRET_KEY` are configured. A clearly labelled `DemoKycVerificationProvider` (`KYC_PROVIDER_MODE=demo`) is available for capstone demonstration and is hard-blocked if `hp_live_*` payment keys are present.
-- **UI & Live Payments:** UI screens await the exported Figma PDF; payment/split routes are scheduled for the next milestone.
+## 4. Known Limitations & Sandbox Boundaries
+- **Live ZeptoMail SMTP delivery:** Outbox queueing, deduplication, encryption/redaction, and retry/dead-lettering are automated-tested (`email-outbox.test.ts`, `password-recovery.test.ts`, `auth-policy-salary-ux.test.ts`); hosted inbox delivery should be spot-checked per environment.
+- **Dojah Sandbox KYC:** Dojah adapter (`GET /api/v1/kyc/bvn`, `/nin`, `POST /api/v1/ml/liveness`) is verified against `sandbox.dojah.io` and automated tests. Sandbox liveness returns simulated liveness results and does **not** perform production selfie-to-ID-photo facial matching. A clearly labelled `DemoKycVerificationProvider` (`KYC_PROVIDER_MODE=demo`) is also available and hard-blocked if live payment keys are present.
+- **External Beneficiary Transfers & HePaid Webhooks:** HePaid sandbox `/v1/banks/resolve` returns `422 invalid_recipient`, Paystack test transfers require OTP with `0` test balance, and `HEPAID_WEBHOOK_SECRET` is unavailable in the assessment sandbox. External beneficiary settlement flows use the isolated Assessment Beneficiary Simulator, while Paystack Checkout webhooks use verified `PAYSTACK_WEBHOOK_SECRET` signatures.
 
 ## 5. Reporting Security Issues
 Report suspected vulnerabilities privately to the repository owner before opening a public issue.

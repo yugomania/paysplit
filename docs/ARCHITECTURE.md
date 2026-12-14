@@ -22,7 +22,7 @@ paysplit/
 │       │   ├── providers/         # HePaid, Dojah, ZeptoMail adapters
 │       │   └── ...                # Auth, ledger, and split services
 │       └── app/                   # Next.js App Router pages & API Route Handlers
-└── .github/workflows/ci.yml       # Lint, typecheck, test, build, Gitleaks, Semgrep
+└── .github/workflows/ci.yml       # Lint, typecheck, test, build, npm audit, Gitleaks
 ```
 
 ## 2. Database Roles, Pooled Connections & RLS

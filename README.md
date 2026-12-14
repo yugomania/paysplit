@@ -39,7 +39,7 @@ PaySplit is an automated salary-partitioning and disbursement web application bu
 - **Hosting & Automation:** Vercel Hobby (application & daily cron), GitHub Actions (CI with PostgreSQL 16 service container + 15-minute scheduler workflow)
 
 ### Development & Verification Tooling (Not Bundled at Runtime)
-- **Testing:** Vitest (`@paysplit/core` unit/property tests and `@paysplit/web` restricted-runtime integration tests), Playwright (browser verification)
+- **Testing:** Vitest (`@paysplit/core` unit/property tests and `@paysplit/web` restricted-runtime integration tests — 80 automated tests across 15 test files), Playwright (browser verification)
 - **Code Quality & Security Scanning:** ESLint, TypeScript (`tsc --noEmit`), Gitleaks
 
 ---
@@ -205,4 +205,9 @@ Use these test accounts on `/beneficiaries`:
 - **Sandbox-Only Operation:** No real-money settlement occurs.
 - **Dojah Biometric Scope:** Dojah sandbox performs simulated liveness checks without live ID-photo facial matching.
 - **External Beneficiary Settlement:** HePaid sandbox `/v1/banks/resolve` returns `422 invalid_recipient` and Paystack test transfers require OTP with `0` test balance; external Beneficiary payouts use the isolated Assessment Simulator.
-- **HePaid Webhook:** `HEPAID_WEBHOOK_SECRET` registration awaits HePaid Console access; synchronous Admin Sandbox Pay-In operates independently.
+- **HePaid Webhook:** `HEPAID_WEBHOOK_SECRET` registration awaits HePaid Console access; synchronous Admin Sandbox Pay-In and Paystack Sandbox Salary Simulation operate independently.
+
+---
+
+## AI-Assisted Development Disclosure
+PaySplit was developed using AI-assisted software engineering tooling (**Google Antigravity**) under the project owner's architectural direction, security review, automated CI/test verification, and manual sandbox testing. All financial invariants, database migrations, provider integrations, and hosted checks were independently verified against the repository and test suite.
