@@ -67,7 +67,7 @@ jobs:
         env:
           DATABASE_URL: postgresql://paysplit_runtime:ci_runtime_password@localhost:5432/paysplit
           SESSION_SECRET: ci-placeholder-session-secret-32-chars-min
-          KYC_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+          KYC_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
           TICK_SECRET: ci-placeholder-tick-secret
           NEXT_PUBLIC_APP_URL: http://localhost:3000
           KYC_PROVIDER_MODE: demo
@@ -83,7 +83,7 @@ jobs:
         env:
           DATABASE_URL: postgresql://paysplit_runtime:ci_runtime_password@localhost:5432/paysplit
           SESSION_SECRET: ci-placeholder-session-secret-32-chars-min
-          KYC_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+          KYC_ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
           TICK_SECRET: ci-placeholder-tick-secret
           NEXT_PUBLIC_APP_URL: http://localhost:3000
         run: npm run build
