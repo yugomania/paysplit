@@ -14,10 +14,26 @@ jobs:
           PAYSPLIT_APP_URL: ${{ secrets.PAYSPLIT_APP_URL }}
           TICK_SECRET: ${{ secrets.TICK_SECRET }}
         run: |
-          if [ -z "$PAYSPLIT_APP_URL" ] || [ -z "$TICK_SECRET" ]; then
-            echo "PAYSPLIT_APP_URL or TICK_SECRET not configured yet; skipping."
-            exit 0
+          if [ -z "$PAYSPLIT_APP_URL" ]; then
+            echo "::error::PAYSPLIT_APP_URL GitHub Actions secret is not configured."
+            exit 1
           fi
-          curl -fsS -X POST "${PAYSPLIT_APP_URL%/}/api/internal/tick" \
+          if [ -z "$TICK_SECRET" ]; then
+            echo "::error::TICK_SECRET GitHub Actions secret is not configured."
+            exit 1
+          fi
+          RESP=$(curl -sS -w "\n%{http_code}" -X POST "${PAYSPLIT_APP_URL%/}/api/internal/tick" \
             -H "Authorization: Bearer ${TICK_SECRET}" \
-            -H "Content-Type: application/json"
+            -H "Content-Type: application/json")
+          HTTP_CODE=$(printf '%s' "$RESP" | tail -n1)
+          BODY=$(printf '%s' "$RESP" | sed '$d')
+          echo "HTTP status: $HTTP_CODE"
+          echo "$BODY"
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "::error::Scheduled tick request failed with HTTP $HTTP_CODE"
+            exit 1
+          fi
+          if printf '%s' "$BODY" | grep -q '"success":false'; then
+            echo "::error::Scheduled tick reported failure in response body"
+            exit 1
+          fi

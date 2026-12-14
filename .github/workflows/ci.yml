@@ -91,7 +91,7 @@ jobs:
       - name: Production dependency vulnerability scan
         run: npm audit --omit=dev --audit-level=high
 
-  secrets-and-sast:
+  secret-scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
