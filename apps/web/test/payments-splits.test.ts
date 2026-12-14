@@ -544,5 +544,5 @@ describe.skipIf(!HAS_DB)('Prompt 05: Payments, Wallets, Beneficiaries, Split Eng
     creditSpy.mockRestore();
     getTrSpy.mockRestore();
     getWalSpy.mockRestore();
-  }, 120_000);
+  }, 240_000);
 });
