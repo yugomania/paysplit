@@ -1,5 +1,5 @@
 import 'server-only';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, lt } from 'drizzle-orm';
 import {
   executionStatus,
   formatNaira,
@@ -58,13 +58,13 @@ export async function confirmSalaryCredit(input: {
     await lockUserSalaryAccount(tx, input.userId);
 
     const [existing] = await tx
-      .select({ id: salaryCredits.id })
+      .select({ id: salaryCredits.id, status: salaryCredits.status })
       .from(salaryCredits)
       .where(eq(salaryCredits.providerEventId, input.providerEventId))
       .limit(1);
 
     if (existing) {
-      return { creditId: existing.id, duplicate: true };
+      return { creditId: existing.id, existingStatus: existing.status, duplicate: true };
     }
 
     const [credit] = await tx
@@ -109,10 +109,26 @@ export async function confirmSalaryCredit(input: {
       });
     }
 
-    return { creditId: credit.id, duplicate: false };
+    return { creditId: credit.id, existingStatus: 'CONFIRMED', duplicate: false };
   });
 
   if (result.duplicate) {
+    if (result.existingStatus === 'CONFIRMED') {
+      const recovered = await executeSplit({
+        userId: input.userId,
+        salaryCreditId: result.creditId,
+        salaryAmountMinor: netMinor,
+        trigger: 'AUTOMATIC',
+        payCycleKeyOverride: input.payCycleKeyOverride,
+      });
+      await withTenantTx(input.userId, async (tx) => {
+        await tx
+          .update(salaryCredits)
+          .set({ status: recovered ? 'SPLIT' : 'UNSPLIT' })
+          .where(eq(salaryCredits.id, result.creditId));
+      });
+      return { creditId: result.creditId, executionId: recovered?.executionId ?? null, duplicate: true };
+    }
     return { creditId: result.creditId, executionId: null, duplicate: true };
   }
 
@@ -400,6 +416,23 @@ export async function executeSplit(input: {
 
     const overall = executionStatus(outcomes);
     await tx.update(splitExecutions).set({ status: overall }).where(eq(splitExecutions.id, execution.id));
+
+    if (overall === 'SUCCESSFUL' || overall === 'PARTIALLY_COMPLETED') {
+      await tx.insert(notifications).values({
+        userId: input.userId,
+        kind: overall === 'SUCCESSFUL' ? 'SPLIT_SUCCEEDED' : 'SPLIT_PARTIAL',
+        title: overall === 'SUCCESSFUL' ? 'Salary split completed' : 'Salary split partially completed',
+        body: `${formatNaira(plan.totalPlanned)} planned across ${plan.items.length} rule(s); ${formatNaira(plan.remaining)} remaining in salary account.`,
+      });
+    }
+    if (outcomes.includes('SKIPPED')) {
+      await tx.insert(notifications).values({
+        userId: input.userId,
+        kind: 'INSUFFICIENT_FUNDS',
+        title: 'Rule skipped due to insufficient funds',
+        body: 'One or more split rules were skipped because your available salary balance was lower than the requested amount.',
+      });
+    }
     return { executionId: execution.id, alreadyExisted: false };
   });
 
@@ -470,6 +503,12 @@ export async function executeSplit(input: {
         });
         await withAdminTx(async (tx) => {
           await tx.update(transfers).set({ status: 'UNCERTAIN' }).where(eq(transfers.reference, qt.reference));
+          await tx.insert(notifications).values({
+            userId: input.userId,
+            kind: 'TRANSFER_PENDING',
+            title: 'Transfer pending verification',
+            body: `Your transfer (${qt.reference}) is awaiting provider status confirmation.`,
+          });
         });
       }
     }
@@ -486,10 +525,14 @@ export async function applyTransferOutcome(input: {
   failureReason?: string | null;
 }): Promise<void> {
   await withAdminTx(async (tx) => {
-    const [tr] = await tx.select().from(transfers).where(eq(transfers.reference, input.reference)).limit(1);
-    if (!tr) return;
+    const [initialTr] = await tx.select().from(transfers).where(eq(transfers.reference, input.reference)).limit(1);
+    if (!initialTr) return;
 
-    await lockUserSalaryAccount(tx, tr.userId);
+    await lockUserSalaryAccount(tx, initialTr.userId);
+
+    // Re-read under user lock to prevent stale concurrent status transitions
+    const [tr] = await tx.select().from(transfers).where(eq(transfers.id, initialTr.id)).limit(1);
+    if (!tr) return;
 
     const prevStatus = tr.status as TransferStatus;
     const next = nextTransferStatus(prevStatus, input.incomingStatus);
@@ -522,6 +565,12 @@ export async function applyTransferOutcome(input: {
           .set({ status: 'SUCCEEDED', feeMinor: fee })
           .where(eq(splitExecutionItems.id, tr.executionItemId));
       }
+      await tx.insert(notifications).values({
+        userId: tr.userId,
+        kind: 'DISBURSEMENT_RECEIPT',
+        title: 'Transfer sent',
+        body: `Your transfer of ${formatNaira(tr.amountMinor)} (ref: ${tr.reference}) succeeded.`,
+      });
       const [u] = await tx.select().from(users).where(eq(users.id, tr.userId)).limit(1);
       if (u) {
         await enqueueOptionalEmail(tr.userId, {
@@ -658,4 +707,46 @@ export async function applyTransferOutcome(input: {
       }
     }
   });
+}
+
+/**
+ * Recovers salary credits whose initial ledger posting committed ('CONFIRMED')
+ * but whose automatic split execution was interrupted before transitioning to 'SPLIT' or 'UNSPLIT'.
+ * Never re-runs rules against historical 'UNSPLIT' or 'SPLIT' credits.
+ */
+export async function recoverInterruptedSalaryCredits(limit = 20): Promise<number> {
+  const cutoff = new Date(Date.now() - 15_000);
+  const pending = await withAdminTx((tx) =>
+    tx
+      .select()
+      .from(salaryCredits)
+      .where(and(eq(salaryCredits.status, 'CONFIRMED'), lt(salaryCredits.createdAt, cutoff)))
+      .limit(limit),
+  );
+
+  let recoveredCount = 0;
+  for (const credit of pending) {
+    try {
+      const exec = await executeSplit({
+        userId: credit.userId,
+        salaryCreditId: credit.id,
+        salaryAmountMinor: credit.netMinor,
+        trigger: 'AUTOMATIC',
+        payCycleKeyOverride: credit.providerEventId,
+      });
+      await withTenantTx(credit.userId, async (tx) => {
+        await tx
+          .update(salaryCredits)
+          .set({ status: exec ? 'SPLIT' : 'UNSPLIT' })
+          .where(and(eq(salaryCredits.id, credit.id), eq(salaryCredits.status, 'CONFIRMED')));
+      });
+      recoveredCount++;
+    } catch (err) {
+      logger.warn('interrupted_salary_recovery_failed', {
+        creditId: credit.id,
+        message: err instanceof Error ? err.message : 'Unknown error',
+      });
+    }
+  }
+  return recoveredCount;
 }

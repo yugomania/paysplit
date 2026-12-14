@@ -26,6 +26,7 @@ import { and, eq } from 'drizzle-orm';
 import { db, emailOutbox, emailTokens, notifications, sessions, users, withAdminTx } from '../src/server/db';
 import { hashPassword, randomToken, sha256Hex } from '../src/server/crypto';
 import { POST as forgotPost } from '../src/app/api/auth/forgot-password/route';
+import { emailProvider } from '../src/server/providers/email';
 import { POST as resetPost } from '../src/app/api/auth/reset-password/route';
 import { POST as loginPost } from '../src/app/api/auth/login/route';
 import { POST as changePasswordPost } from '../src/app/api/me/password/route';
@@ -106,8 +107,15 @@ describe.skipIf(!HAS_DB)('Prompt 08G: Password Recovery, Account Security & Role
     expect(loginRes.status).toBe(200);
     expect(mockCookieJar.size).toBeGreaterThan(0);
 
+    let capturedText = '';
+    const sendSpy = vi.spyOn(emailProvider, 'send').mockImplementation(async (msg) => {
+      if (msg.to === custEmail && msg.text.includes('/reset-password')) {
+        capturedText = msg.text;
+      }
+    });
     const forgotRes = await forgotPost(jsonReq(`${ORIGIN}/api/auth/forgot-password`, { email: custEmail }));
     expect(forgotRes.status).toBe(200);
+    sendSpy.mockRestore();
 
     const [outboxRow] = await withAdminTx((tx) =>
       tx
@@ -117,10 +125,11 @@ describe.skipIf(!HAS_DB)('Prompt 08G: Password Recovery, Account Security & Role
         .limit(1),
     );
     expect(outboxRow).toBeTruthy();
-    const text = (outboxRow!.payload as { text?: string }).text ?? '';
-    expect(text).toContain('/reset-password?token=');
-    expect(text).not.toContain('/admin/reset-password');
-    const tokenMatch = text.match(/token=([^\s&]+)/);
+    // Sensitive payload must be redacted after delivery
+    expect((outboxRow!.payload as { redacted?: boolean }).redacted).toBe(true);
+    expect(capturedText).toContain('/reset-password?token=');
+    expect(capturedText).not.toContain('/admin/reset-password');
+    const tokenMatch = capturedText.match(/token=([^\s&]+)/);
     const rawToken = decodeURIComponent(tokenMatch![1]!);
 
     const resetRes = await resetPost(
@@ -201,15 +210,22 @@ describe.skipIf(!HAS_DB)('Prompt 08G: Password Recovery, Account Security & Role
     mockCookieJar.clear();
     mockHeaders = new Headers({ origin: ORIGIN });
 
+    let capturedAdminText = '';
+    const sendSpy = vi.spyOn(emailProvider, 'send').mockImplementation(async (msg) => {
+      if (msg.to === adminEmail && msg.text.includes('/admin/reset-password')) {
+        capturedAdminText = msg.text;
+      }
+    });
     const forgotRes = await forgotPost(jsonReq(`${ORIGIN}/api/auth/forgot-password`, { email: adminEmail }));
     expect(forgotRes.status).toBe(200);
+    sendSpy.mockRestore();
 
     const [outboxRow] = await withAdminTx((tx) =>
       tx.select().from(emailOutbox).where(eq(emailOutbox.toEmail, adminEmail)).limit(1),
     );
-    const text = (outboxRow!.payload as { text?: string }).text ?? '';
-    expect(text).toContain('/admin/reset-password?token=');
-    const tokenMatch = text.match(/token=([^\s&]+)/);
+    expect((outboxRow!.payload as { redacted?: boolean }).redacted).toBe(true);
+    expect(capturedAdminText).toContain('/admin/reset-password?token=');
+    const tokenMatch = capturedAdminText.match(/token=([^\s&]+)/);
     const rawToken = decodeURIComponent(tokenMatch![1]!);
 
     const resetRes = await resetPost(

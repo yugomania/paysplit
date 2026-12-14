@@ -3,16 +3,16 @@ import { eq } from 'drizzle-orm';
 import { splitExecutionItems, splitExecutions, withTenantTx } from '@/server/db';
 import { assertCsrf, checkRateLimit, requireKycApprovedUser, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk } from '@/server/http';
+import { assertFreshRunNowPreview } from '@/server/run-now-preview';
 import { executeSplit } from '@/server/split-service';
 
 export const runtime = 'nodejs';
 
-const RunNowSchema = z
-  .object({
-    confirmed: z.boolean().optional(),
-    idempotencyKey: z.string().trim().min(6).max(120).optional(),
-  })
-  .optional();
+const RunNowSchema = z.object({
+  confirmed: z.literal(true, { message: 'Explicit confirmation is required to run split.' }),
+  idempotencyKey: z.string().trim().min(8, 'Valid idempotencyKey is required').max(120),
+  previewToken: z.string().min(10).optional(),
+});
 
 export async function POST(req: Request) {
   try {
@@ -30,17 +30,19 @@ export async function POST(req: Request) {
 
     const parsed = RunNowSchema.safeParse(rawBody);
     if (!parsed.success) {
-      throw new AppError(400, 'validation_failed', 'Invalid Run Now payload.');
+      const msg = parsed.error.issues[0]?.message ?? 'Explicit confirmation and idempotencyKey are required.';
+      throw new AppError(400, 'validation_failed', msg);
     }
-    if (parsed.data?.confirmed === false) {
-      throw new AppError(400, 'confirmation_required', 'Explicit confirmation is required to run split.');
+
+    if (parsed.data.previewToken) {
+      await assertFreshRunNowPreview(user.id, parsed.data.previewToken);
     }
 
     const result = await executeSplit({
       userId: user.id,
       salaryCreditId: null,
       trigger: 'MANUAL',
-      idempotencyKey: parsed.data?.idempotencyKey,
+      idempotencyKey: parsed.data.idempotencyKey,
     });
 
     if (!result) {

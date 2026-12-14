@@ -165,6 +165,20 @@ function KycContent() {
         </div>
       )}
 
+      <div className="rounded-sm border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        <div className="flex items-start gap-2.5">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          <div>
+            <p className="font-semibold">Sandbox Assessment Mode</p>
+            <p className="mt-1 text-xs text-amber-900">
+              PaySplit is running in a test environment. Please use the provided test identities. Do not enter your real
+              BVN, NIN or personal banking information. Sandbox liveness approval verifies the test flow only and does
+              not establish genuine biometric identity matching against a government ID photograph.
+            </p>
+          </div>
+        </div>
+      </div>
+
       {kyc?.isSimulated && (
         <div className="rounded-sm border border-brand-500/30 bg-brand-50 p-4 text-sm text-ink">
           <div className="flex items-start gap-2.5">

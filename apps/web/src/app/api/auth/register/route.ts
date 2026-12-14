@@ -74,7 +74,7 @@ export async function POST(req: Request) {
     const verifyUrl = `${appUrl}/verify-email?token=${encodeURIComponent(rawToken)}`;
 
     await enqueueEmail({
-      dedupeKey: `verify_email:${created.id}:${rawToken.slice(0, 8)}`,
+      dedupeKey: `verify_email:${created.id}:${sha256Hex(rawToken).slice(0, 12)}`,
       toEmail: email,
       template: 'VERIFY_EMAIL',
       subject: 'Welcome to PaySplit — Verify your email',

@@ -154,22 +154,50 @@ describe('Prompt 08F: Beneficiary Transfer Simulator, Phase F Split & Phase G Re
   });
 
   afterAll(async () => {
-    vi.stubEnv('NODE_ENV', originalEnv ?? 'test');
+    vi.unstubAllEnvs();
     if (userId) {
       await withAdminTx((tx) => tx.delete(users).where(eq(users.id, userId))).catch(() => {});
     }
   });
 
-  it('resolves synthetic fixtures only in non-production and rejects arbitrary invalid accounts', () => {
+  it('resolves synthetic fixtures only in allowed sandbox environments and rejects invalid or live-key configs', () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('APP_ENV', 'local');
+    vi.stubEnv('SANDBOX_SIMULATION_ENABLED', '');
+    vi.stubEnv('HEPAID_SECRET_KEY', 'hp_test_sk_ci');
+    vi.stubEnv('PAYSTACK_SECRET_KEY', 'sk_test_ci');
+    vi.stubEnv('PAYSTACK_PUBLIC_KEY', 'pk_test_ci');
+
     expect(isDevBeneficiarySimulatorEnabled()).toBe(true);
     expect(resolveSyntheticBeneficiaryFixture('057', '1000000001')?.accountName).toContain('QA TEST');
     expect(resolveSyntheticBeneficiaryFixture('058', '1000000002')?.simulatedOutcome).toBe('SUCCEEDED');
     expect(resolveSyntheticBeneficiaryFixture('057', '9999999999')).toBeNull();
 
+    // Production build with assessment mode explicitly enabled + test keys -> allowed
     vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('APP_ENV', 'assessment');
+    vi.stubEnv('SANDBOX_SIMULATION_ENABLED', 'true');
+    expect(isDevBeneficiarySimulatorEnabled()).toBe(true);
+    expect(resolveSyntheticBeneficiaryFixture('057', '1000000001')?.accountName).toContain('QA TEST');
+
+    // Production build with simulation disabled or APP_ENV unset -> disabled
+    vi.stubEnv('SANDBOX_SIMULATION_ENABLED', 'false');
     expect(isDevBeneficiarySimulatorEnabled()).toBe(false);
     expect(resolveSyntheticBeneficiaryFixture('057', '1000000001')).toBeNull();
-    vi.stubEnv('NODE_ENV', originalEnv ?? 'test');
+
+    vi.stubEnv('APP_ENV', '');
+    vi.stubEnv('SANDBOX_SIMULATION_ENABLED', '');
+    expect(isDevBeneficiarySimulatorEnabled()).toBe(false);
+    expect(resolveSyntheticBeneficiaryFixture('057', '1000000001')).toBeNull();
+
+    // Live credentials in assessment mode -> rejected safely
+    vi.stubEnv('APP_ENV', 'assessment');
+    vi.stubEnv('SANDBOX_SIMULATION_ENABLED', 'true');
+    vi.stubEnv('PAYSTACK_SECRET_KEY', 'sk_live_ci');
+    expect(() => isDevBeneficiarySimulatorEnabled()).toThrow(/prohibited/i);
+
+    vi.unstubAllEnvs();
+    if (originalEnv) vi.stubEnv('NODE_ENV', originalEnv);
   });
 
   it('executes Phase F NGN 100,000 combined split (30k Rent, 20k Savings, 15k Ben A, 10k Ben B, 25k Remaining)', async () => {

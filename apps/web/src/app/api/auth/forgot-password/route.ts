@@ -42,7 +42,7 @@ export async function POST(req: Request) {
       const resetUrl = `${appUrl}${resetPath}?token=${encodeURIComponent(rawToken)}`;
 
       await enqueueEmail({
-        dedupeKey: `pw_reset:${u.id}:${rawToken.slice(0, 8)}`,
+        dedupeKey: `pw_reset:${u.id}:${sha256Hex(rawToken).slice(0, 12)}`,
         toEmail: u.email,
         template: 'PASSWORD_RESET',
         subject: 'Reset your PaySplit password',

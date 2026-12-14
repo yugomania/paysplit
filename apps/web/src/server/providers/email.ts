@@ -1,7 +1,10 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import { eq, sql } from 'drizzle-orm';
 import { db, emailOutbox, notificationPreferences, withTenantTx } from '../db';
+import { decryptString, encryptString } from '../crypto';
 import type { EmailProvider } from './ports';
+
+const SENSITIVE_TEMPLATES = new Set(['VERIFY_EMAIL', 'PASSWORD_RESET']);
 
 class ZeptoMailProvider implements EmailProvider {
   private transporter: Transporter | null = null;
@@ -38,6 +41,29 @@ class ZeptoMailProvider implements EmailProvider {
 
 export const emailProvider = new ZeptoMailProvider();
 
+export function encryptOutboxPayload(template: string, html: string, text: string): Record<string, unknown> {
+  if (!SENSITIVE_TEMPLATES.has(template)) {
+    return { html, text };
+  }
+  const blob = encryptString(JSON.stringify({ html, text }));
+  return { encrypted: true, blob };
+}
+
+export function decryptOutboxPayload(payload: unknown): { html: string; text: string } {
+  if (!payload || typeof payload !== 'object') return { html: '', text: '' };
+  const p = payload as Record<string, unknown>;
+  if (p.redacted === true) return { html: '', text: '' };
+  if (p.encrypted === true && typeof p.blob === 'string') {
+    const raw = decryptString(p.blob);
+    const parsed = JSON.parse(raw) as { html?: string; text?: string };
+    return { html: parsed.html ?? '', text: parsed.text ?? '' };
+  }
+  return {
+    html: typeof p.html === 'string' ? p.html : '',
+    text: typeof p.text === 'string' ? p.text : '',
+  };
+}
+
 export async function enqueueEmail(input: {
   dedupeKey: string;
   toEmail: string;
@@ -46,6 +72,7 @@ export async function enqueueEmail(input: {
   html: string;
   text: string;
 }): Promise<void> {
+  const payload = encryptOutboxPayload(input.template, input.html, input.text);
   await db
     .insert(emailOutbox)
     .values({
@@ -53,7 +80,7 @@ export async function enqueueEmail(input: {
       toEmail: input.toEmail,
       template: input.template,
       subject: input.subject,
-      payload: { html: input.html, text: input.text },
+      payload,
       status: 'PENDING',
     })
     .onConflictDoNothing({ target: emailOutbox.dedupeKey });
@@ -95,42 +122,66 @@ export async function enqueueOptionalEmail(
 }
 
 export async function drainEmailOutbox(limit = 10): Promise<{ sent: number; failed: number }> {
-  const pending = await db
-    .select()
-    .from(emailOutbox)
-    .where(eq(emailOutbox.status, 'PENDING'))
-    .limit(limit);
+  return db.transaction(async (tx) => {
+    // Lock pending rows with SKIP LOCKED inside transaction so concurrent workers cannot double-send.
+    const claimedRes = await tx.execute(sql`
+      SELECT id, to_email AS "toEmail", template, subject, payload, attempts
+      FROM email_outbox
+      WHERE status = 'PENDING'
+      ORDER BY created_at ASC
+      LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED
+    `);
 
-  let sent = 0;
-  let failed = 0;
+    const pending = claimedRes.rows as Array<{
+      id: string;
+      toEmail: string;
+      template: string;
+      subject: string;
+      payload: unknown;
+      attempts: number;
+    }>;
 
-  for (const row of pending) {
-    const payload = row.payload as { html?: string; text?: string };
-    try {
-      await emailProvider.send({
-        to: row.toEmail,
-        subject: row.subject,
-        html: payload.html ?? '',
-        text: payload.text ?? '',
-      });
-      await db
-        .update(emailOutbox)
-        .set({ status: 'SENT', sentAt: new Date(), attempts: sql`${emailOutbox.attempts} + 1` })
-        .where(eq(emailOutbox.id, row.id));
-      sent++;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'SMTP error';
-      const nextStatus = row.attempts + 1 >= 5 ? 'FAILED' : 'PENDING';
-      await db
-        .update(emailOutbox)
-        .set({
-          status: nextStatus,
-          attempts: sql`${emailOutbox.attempts} + 1`,
-          lastError: msg,
-        })
-        .where(eq(emailOutbox.id, row.id));
-      failed++;
+    let sent = 0;
+    let failed = 0;
+
+    for (const row of pending) {
+      const { html, text } = decryptOutboxPayload(row.payload);
+      const isSensitive = SENSITIVE_TEMPLATES.has(row.template);
+      try {
+        await emailProvider.send({
+          to: row.toEmail,
+          subject: row.subject,
+          html,
+          text,
+        });
+        await tx
+          .update(emailOutbox)
+          .set({
+            status: 'SENT',
+            sentAt: new Date(),
+            attempts: sql`${emailOutbox.attempts} + 1`,
+            ...(isSensitive ? { payload: { redacted: true, template: row.template } } : {}),
+          })
+          .where(eq(emailOutbox.id, row.id));
+        sent++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'SMTP error';
+        const nextStatus = row.attempts + 1 >= 5 ? 'FAILED' : 'PENDING';
+        await tx
+          .update(emailOutbox)
+          .set({
+            status: nextStatus,
+            attempts: sql`${emailOutbox.attempts} + 1`,
+            lastError: msg,
+            ...(isSensitive && nextStatus === 'FAILED'
+              ? { payload: { redacted: true, template: row.template } }
+              : {}),
+          })
+          .where(eq(emailOutbox.id, row.id));
+        failed++;
+      }
     }
-  }
-  return { sent, failed };
+    return { sent, failed };
+  });
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
-import { kycProfiles, kycSecrets, withTenantTx } from '@/server/db';
+import { kycProfiles, kycSecrets, notifications, withTenantTx } from '@/server/db';
 import { decryptSecret } from '@/server/crypto';
 import { assertCsrf, checkRateLimit, requireVerifiedUser, writeAuditLog } from '@/server/auth';
 import { AppError, jsonError, jsonOk, parseJsonBody } from '@/server/http';
@@ -61,6 +61,15 @@ export async function POST(req: Request) {
       if (!approved && result.status === 'REJECTED') {
         await tx.delete(kycSecrets).where(eq(kycSecrets.userId, user.id));
       }
+
+      await tx.insert(notifications).values({
+        userId: user.id,
+        kind: approved ? 'KYC_APPROVED' : result.status === 'REJECTED' ? 'KYC_REJECTED' : 'KYC_UPDATE',
+        title: approved ? 'KYC Verification Approved' : 'KYC Verification Update',
+        body: approved
+          ? 'Your identity and liveness verification succeeded. You can now provision your salary account and activate split rules.'
+          : `Your verification status is ${result.status}. ${result.reason ?? ''}`.trim(),
+      });
     });
 
     await enqueueEmail({

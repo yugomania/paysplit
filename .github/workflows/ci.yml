@@ -72,7 +72,10 @@ jobs:
           NEXT_PUBLIC_APP_URL: http://localhost:3000
           KYC_PROVIDER_MODE: demo
           APP_ENV: local
+          HEPAID_SECRET_KEY: hp_test_sk_ci_dummy
           HEPAID_WEBHOOK_SECRET: ci_hepaid_webhook_secret
+          PAYSTACK_PUBLIC_KEY: pk_test_ci_dummy
+          PAYSTACK_SECRET_KEY: sk_test_ci_dummy
           PAYSTACK_WEBHOOK_SECRET: ci_paystack_webhook_secret
         run: npm test
 

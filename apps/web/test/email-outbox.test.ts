@@ -20,14 +20,22 @@ const hasDb = Boolean(process.env.DATABASE_URL && process.env.DATABASE_URL.inclu
 
 describe.skipIf(!hasDb)('Phase 5: Durable Email Outbox', () => {
   const keys: string[] = [];
+  const prevSmtpUser = process.env.SMTP_USER;
+  const prevSmtpPass = process.env.SMTP_PASSWORD;
 
   beforeEach(async () => {
+    process.env.SMTP_USER = 'test_smtp_user';
+    process.env.SMTP_PASSWORD = 'test_smtp_password';
     sendMailMock.mockReset();
     sendMailMock.mockResolvedValue({ messageId: 'ok' });
     await db.delete(emailOutbox).where(eq(emailOutbox.status, 'PENDING'));
   });
 
   afterAll(async () => {
+    if (prevSmtpUser === undefined) delete process.env.SMTP_USER;
+    else process.env.SMTP_USER = prevSmtpUser;
+    if (prevSmtpPass === undefined) delete process.env.SMTP_PASSWORD;
+    else process.env.SMTP_PASSWORD = prevSmtpPass;
     const migUrl = process.env.DATABASE_MIGRATION_URL;
     if (migUrl && keys.length > 0) {
       const pool = new Pool({ connectionString: migUrl });

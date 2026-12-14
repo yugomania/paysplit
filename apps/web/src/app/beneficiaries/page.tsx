@@ -157,7 +157,10 @@ function BeneficiariesContent() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-ink">External Beneficiaries</h2>
-          <p className="text-sm text-ink-muted">External bank recipients verified via provider name enquiry.</p>
+          <p className="text-sm text-ink-muted">
+            External bank recipients verified via provider name enquiry or synthetic assessment fixtures (
+            <code>1000000001</code>–<code>1000000006</code>). Simulated transfer outcomes do not settle real bank funds.
+          </p>
         </div>
         <Button onClick={() => setOpen(true)}>
           <Plus className="h-4 w-4" />

@@ -3,6 +3,7 @@ import type { TransferStatus } from '@paysplit/core';
 import { auditLogs, paystackSalarySimulations, salaryAccounts, webhookEvents, withAdminTx } from '@/server/db';
 import { paystackProvider } from '@/server/providers/paystack';
 import { applyTransferOutcome, confirmSalaryCredit } from '@/server/split-service';
+import { assertPaystackSimulationEnabled } from '@/server/sandbox-config';
 import { logger } from '@/server/logger';
 
 export const runtime = 'nodejs';
@@ -93,8 +94,15 @@ export async function POST(req: Request) {
       const isSandboxSalarySim = meta.kind === 'sandbox_salary_simulation';
 
       if (isSandboxSalarySim) {
-        if (process.env.NODE_ENV === 'production' || domain !== 'test') {
-          logger.warn('paystack_salary_sim_blocked_env', { reference: ref, domain });
+        let simAllowed = false;
+        try {
+          assertPaystackSimulationEnabled();
+          simAllowed = true;
+        } catch {
+          simAllowed = false;
+        }
+        if (!simAllowed || domain !== 'test') {
+          logger.warn('paystack_salary_sim_blocked_env', { reference: ref, domain, simAllowed });
           return Response.json({ received: true, ignored: 'simulation_disabled' }, { status: 200 });
         }
 

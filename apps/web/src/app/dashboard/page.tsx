@@ -76,6 +76,7 @@ interface RunPreviewDto {
   availableMinor: string;
   totalPlannedMinor: string;
   remainingMinor: string;
+  previewToken?: string;
   items: Array<{
     ruleId: string;
     ruleName: string;
@@ -95,6 +96,7 @@ function DashboardContent() {
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<RunPreviewDto | null>(null);
+  const [runIdempotencyKey, setRunIdempotencyKey] = useState<string>('');
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [runningSplit, setRunningSplit] = useState(false);
 
@@ -120,6 +122,7 @@ function DashboardContent() {
     try {
       const prev = await apiFetch<RunPreviewDto>('/api/splits/run-now/preview', { method: 'POST', body: JSON.stringify({}) });
       setPreview(prev);
+      setRunIdempotencyKey(`ui_${crypto.randomUUID()}`);
     } catch (err) {
       toast('error', err instanceof Error ? err.message : 'Unable to preview split');
       setPreviewOpen(false);
@@ -129,11 +132,16 @@ function DashboardContent() {
   }
 
   async function confirmRunNow() {
+    if (runningSplit || !preview) return;
     setRunningSplit(true);
     try {
       await apiFetch('/api/splits/run-now', {
         method: 'POST',
-        body: JSON.stringify({ confirmed: true, idempotencyKey: `ui_${crypto.randomUUID()}` }),
+        body: JSON.stringify({
+          confirmed: true,
+          idempotencyKey: runIdempotencyKey || `ui_${crypto.randomUUID()}`,
+          previewToken: preview.previewToken,
+        }),
       });
       toast('success', 'Salary split executed!');
       setPreviewOpen(false);

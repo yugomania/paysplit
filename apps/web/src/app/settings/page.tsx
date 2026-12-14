@@ -32,6 +32,10 @@ function SettingsContent() {
   const [savingPw, setSavingPw] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
 
+  const [exportPassword, setExportPassword] = useState('');
+  const [exportingData, setExportingData] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
   const loadPrefs = useCallback(async () => {
     try {
       const res = await apiFetch<PrefsDto>('/api/me/notifications');
@@ -99,6 +103,38 @@ function SettingsContent() {
       setPwError(err instanceof Error ? err.message : 'Unable to change password');
     } finally {
       setSavingPw(false);
+    }
+  }
+
+  async function handleExportData(e: React.FormEvent) {
+    e.preventDefault();
+    setExportError(null);
+    setExportingData(true);
+    try {
+      const res = await fetch('/api/me/export', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { 'x-reauth-password': exportPassword },
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        throw new Error(body?.error?.message ?? `Export failed (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'paysplit-personal-data.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setExportPassword('');
+      toast('success', 'Personal data export downloaded.');
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Unable to export personal data');
+    } finally {
+      setExportingData(false);
     }
   }
 
@@ -205,6 +241,27 @@ function SettingsContent() {
             </Button>
             <Button type="submit" loading={savingPw}>
               Update Password
+            </Button>
+          </div>
+        </form>
+      </Card>
+      <Card>
+        <h3 className="text-base font-semibold text-ink">Personal Data Export</h3>
+        <p className="mt-1 text-xs text-ink-muted">
+          Download a JSON copy of your profile, masked KYC/beneficiary details, wallets, rules, and transaction history.
+          Sensitive secrets, password hashes, and raw BVN/NIN values are excluded.
+        </p>
+        <form onSubmit={handleExportData} className="mt-4 space-y-4">
+          {exportError && <ErrorBanner message={exportError} />}
+          <PasswordInput
+            label="Confirm current password to export"
+            required
+            value={exportPassword}
+            onChange={(e) => setExportPassword(e.target.value)}
+          />
+          <div className="flex justify-end">
+            <Button type="submit" variant="outline" loading={exportingData}>
+              Download My Data (JSON)
             </Button>
           </div>
         </form>
