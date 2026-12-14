@@ -63,6 +63,14 @@ export class PaystackPaymentProvider implements PaymentProvider {
     }
   }
 
+  async testTransferRequest<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+    if (this.baseUrl !== 'https://api.paystack.co' || !this.secretKey.startsWith('sk_test_') ||
+        (path !== '/bank/resolve?account_number=1000000001&bank_code=057' && !/^\/transfer(?:recipient|\/finalize_transfer|\/verify\/pszen_[a-f0-9]{32})?$/.test(path))) {
+      throw new Error('Paystack test transfer configuration invalid');
+    }
+    return this.request<T>(method, path, body);
+  }
+
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     this.assertTestModeSafe();
     const headers: Record<string, string> = {
@@ -76,6 +84,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      redirect: 'error',
       signal: AbortSignal.timeout(25_000),
     });
 

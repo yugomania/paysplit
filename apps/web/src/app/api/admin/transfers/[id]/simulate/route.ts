@@ -36,6 +36,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       throw new AppError(404, 'not_found', 'Transfer not found.');
     }
 
+    if (!tr.providerTransferId?.startsWith('sim_trf_') || tr.reference.startsWith('pszen_')) {
+      throw new AppError(403, 'simulation_forbidden', 'Only simulated transfers can be changed here.');
+    }
     const defaultReason =
       body.outcome === 'FAILED'
         ? 'Sandbox simulated transfer failure'

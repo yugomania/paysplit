@@ -1,3 +1,6 @@
+import { inArray } from 'drizzle-orm';
+import { isZenithTransfer, zenithPurpose } from '@/server/providers/zenith-test';
+import { refreshZenithTransfer } from '@/server/split-service';
 import { and, eq } from 'drizzle-orm';
 import type { TransferStatus } from '@paysplit/core';
 import { auditLogs, paystackSalarySimulations, salaryAccounts, webhookEvents, withAdminTx } from '@/server/db';
@@ -85,7 +88,7 @@ export async function POST(req: Request) {
 
       // Never trust the webhook body alone: verify authoritatively with Paystack.
       const verified = await paystackProvider.verifyTransaction(ref);
-      if (verified.status !== 'success' || verified.currency !== 'NGN' || verified.amountMinor <= 0n) {
+      if (verified.reference !== ref || verified.status !== 'success' || verified.currency !== 'NGN' || verified.amountMinor <= 0n) {
         logger.warn('paystack_charge_not_verified', { reference: ref, status: verified.status });
         return Response.json({ received: true, ignored: 'verification_mismatch' }, { status: 200 });
       }
@@ -114,7 +117,7 @@ export async function POST(req: Request) {
               and(
                 eq(paystackSalarySimulations.reference, verified.reference),
                 eq(paystackSalarySimulations.status, 'PENDING'),
-                eq(paystackSalarySimulations.purpose, 'SANDBOX_SALARY_SIMULATION'),
+                inArray(paystackSalarySimulations.purpose, ['SANDBOX_SALARY_SIMULATION', zenithPurpose]),
                 eq(paystackSalarySimulations.amountMinor, verified.amountMinor),
                 eq(paystackSalarySimulations.currency, verified.currency),
               ),
@@ -137,6 +140,7 @@ export async function POST(req: Request) {
             payCycleKeyOverride: `sim_${claimed.id}`,
             sender: {
               source: 'paystack_sandbox_salary_simulation',
+              zenithPayout: claimed.purpose === zenithPurpose,
               customer: payload.data.customer,
             },
           });
@@ -286,6 +290,11 @@ export async function POST(req: Request) {
       if (mapped) {
         const ref = typeof payload.data.reference === 'string' ? payload.data.reference : '';
         if (ref) {
+          if (isZenithTransfer(ref)) {
+            if (domain !== 'test') throw new Error('Expected test transfer');
+            await refreshZenithTransfer(ref);
+            return Response.json({ received: true });
+          }
           let verifiedStatus: TransferStatus = mapped;
           let transferId =
             typeof payload.data.transfer_code === 'string' ? payload.data.transfer_code : undefined;

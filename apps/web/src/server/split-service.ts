@@ -1,3 +1,4 @@
+import { dispatchZenithTransfer, isZenithTest, isZenithTransfer, verifyZenithTransfer } from './providers/zenith-test';
 import 'server-only';
 import { and, eq, isNull, lt } from 'drizzle-orm';
 import {
@@ -178,7 +179,13 @@ export async function executeSplit(input: {
       return null;
     }
 
+    let zenithPayout = false;
     if (input.salaryCreditId) {
+      const [credit] = await tx.select().from(salaryCredits)
+        .where(and(eq(salaryCredits.id, input.salaryCreditId), eq(salaryCredits.userId, input.userId)));
+      const sender = credit?.sender as {source?: string; zenithPayout?: boolean} | null;
+      zenithPayout = input.trigger === 'AUTOMATIC' && !!credit?.providerEventId.startsWith('ps_charge.success_')
+        && sender?.source === 'paystack_sandbox_salary_simulation' && sender.zenithPayout === true;
       const [existingExec] = await tx
         .select({ id: splitExecutions.id })
         .from(splitExecutions)
@@ -375,7 +382,9 @@ export async function executeSplit(input: {
           })
           .returning({ id: splitExecutionItems.id });
 
-        const txRef = `ps_tr_${createdItem!.id.replace(/-/g, '')}`;
+        const accountNumber = decryptString(ben.accountNumberEnc);
+        const prefix = zenithPayout && isZenithTest(ben.bankCode, accountNumber) ? 'pszen_' : 'ps_tr_';
+        const txRef = `${prefix}${createdItem!.id.replace(/-/g, '')}`;
         await postLedgerTransaction(
           tx,
           postings.transferHold(`hold_${createdItem!.id}`, input.userId, item.requested, item.fee),
@@ -406,7 +415,7 @@ export async function executeSplit(input: {
           sourceWalletRef: salAcct.providerWalletRef,
           amountMinor: item.requested,
           bankCode: ben.bankCode,
-          accountNumber: decryptString(ben.accountNumberEnc),
+          accountNumber,
           accountName: ben.accountName,
           narration: ben.narration || `PaySplit - ${rule.name}`,
         });
@@ -441,6 +450,10 @@ export async function executeSplit(input: {
   // Dispatch queued transfers outside DB transaction
   for (const qt of queuedTransfers) {
     try {
+      if (isZenithTransfer(qt.reference)) {
+        await applyTransferOutcome(await dispatchZenithTransfer(qt));
+        continue;
+      }
       const fixture = resolveSyntheticBeneficiaryFixture(qt.bankCode, qt.accountNumber);
       if (fixture) {
         const simRes = simulateSandboxTransfer({
@@ -490,7 +503,7 @@ export async function executeSplit(input: {
       });
     } catch (err) {
       const { isClientError, message } = isClientProviderError(err);
-      if (isClientError) {
+      if (isClientError && !isZenithTransfer(qt.reference)) {
         await applyTransferOutcome({
           reference: qt.reference,
           incomingStatus: 'FAILED',
@@ -502,7 +515,10 @@ export async function executeSplit(input: {
           message: err instanceof Error ? err.message : String(err),
         });
         await withAdminTx(async (tx) => {
-          await tx.update(transfers).set({ status: 'UNCERTAIN' }).where(eq(transfers.reference, qt.reference));
+          const [updated] = await tx.update(transfers).set({ status: 'UNCERTAIN' })
+            .where(and(eq(transfers.reference, qt.reference), eq(transfers.status, 'QUEUED')))
+            .returning({ id: transfers.id });
+          if (!updated) return;
           await tx.insert(notifications).values({
             userId: input.userId,
             kind: 'TRANSFER_PENDING',
@@ -515,6 +531,15 @@ export async function executeSplit(input: {
   }
 
   return { executionId: created.executionId };
+}
+
+export async function refreshZenithTransfer(reference: string) {
+  if (!isZenithTransfer(reference)) return null;
+  const [tr] = await withAdminTx(tx => tx.select().from(transfers).where(eq(transfers.reference, reference)));
+  if (!tr) return null;
+  const result = await verifyZenithTransfer(tr);
+  await applyTransferOutcome(result);
+  return result;
 }
 
 export async function applyTransferOutcome(input: {
@@ -534,6 +559,9 @@ export async function applyTransferOutcome(input: {
     const [tr] = await tx.select().from(transfers).where(eq(transfers.id, initialTr.id)).limit(1);
     if (!tr) return;
 
+    if (isZenithTransfer(tr.reference) && tr.providerTransferId && input.providerTransferId !== tr.providerTransferId) {
+      throw new Error('Paystack transfer identifier mismatch');
+    }
     const prevStatus = tr.status as TransferStatus;
     const next = nextTransferStatus(prevStatus, input.incomingStatus);
     const fee = input.feeMinor ?? tr.feeMinor;

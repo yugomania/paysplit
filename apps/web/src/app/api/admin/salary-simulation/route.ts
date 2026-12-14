@@ -1,3 +1,4 @@
+import { assertZenithSandbox, zenithPurpose } from '@/server/providers/zenith-test';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -20,6 +21,7 @@ import { getPublicEnv } from '@/lib/public-env';
 export const runtime = 'nodejs';
 
 const CreateSimulationSchema = z.object({
+  zenithPayout: z.boolean().default(false),
   targetUserId: z.string().uuid('Valid target user ID is required'),
   amountNaira: z.string().trim().min(1, 'Amount is required'),
 });
@@ -144,6 +146,7 @@ export async function POST(req: Request) {
     await assertCsrf(req);
     const admin = await requireAdmin();
     const body = await parseJsonBody(req, CreateSimulationSchema);
+    if (body.zenithPayout) assertZenithSandbox();
 
     let amountMinor: bigint;
     try {
@@ -193,7 +196,7 @@ export async function POST(req: Request) {
           amountMinor,
           currency: 'NGN',
           reference,
-          purpose: 'SANDBOX_SALARY_SIMULATION',
+          purpose: body.zenithPayout ? zenithPurpose : 'SANDBOX_SALARY_SIMULATION',
           status: 'PENDING',
         })
         .returning();
@@ -214,7 +217,7 @@ export async function POST(req: Request) {
           kind: 'sandbox_salary_simulation',
           simulationId: created.id,
           targetUserId: target.user.id,
-          purpose: 'SANDBOX_SALARY_SIMULATION',
+          purpose: body.zenithPayout ? zenithPurpose : 'SANDBOX_SALARY_SIMULATION',
         },
       });
     } catch (err) {

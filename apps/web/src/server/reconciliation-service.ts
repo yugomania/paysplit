@@ -1,3 +1,5 @@
+import { refreshZenithTransfer } from './split-service';
+import { isZenithTransfer } from './providers/zenith-test';
 import 'server-only';
 import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
 import { formatNaira } from '@paysplit/core';
@@ -224,6 +226,12 @@ export async function runReconciliation(): Promise<{
   let checkedTransfers = 0;
   for (const tr of staleTransfers) {
     try {
+      if (tr.providerTransferId?.startsWith('sim_trf_')) continue;
+      if (isZenithTransfer(tr.reference)) {
+        await refreshZenithTransfer(tr.reference);
+        checkedTransfers++;
+        continue;
+      }
       const remote = await getPaymentProvider().getTransfer(tr.reference);
       await applyTransferOutcome({
         reference: tr.reference,

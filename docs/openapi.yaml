@@ -631,8 +631,43 @@ paths:
       tags: [Admin]
       summary: Initialize Paystack Test Mode checkout linked to persisted salary simulation instruction (ADMIN + assessment mode only)
       security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetUserId, amountNaira]
+              properties:
+                targetUserId: { type: string, format: uuid }
+                amountNaira: { type: string }
+                zenithPayout: { type: boolean, default: false, description: Route matching Zenith fixture rules to Paystack Test Mode }
       responses:
         '201': { description: Checkout authorization URL }
+  /api/admin/transfers/{id}/verify:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, pattern: '^pszen_[a-f0-9]{32}$' }
+    post:
+      tags: [Admin]
+      summary: Verify an assessment Paystack transfer and optionally finalize a pending OTP
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                otp: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
+      responses:
+        '200': { description: Verified transfer status and OTP requirement }
+        '403': { description: Admin or origin check failed }
+        '404': { description: Assessment mode unavailable or unknown transfer }
+        '429': { description: Too many attempts }
+        '502': { description: Provider outcome unconfirmed }
   /api/admin/transfers/{id}/simulate:
     parameters:
       - in: path

@@ -2,6 +2,7 @@
 
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { Banknote, ExternalLink, RefreshCw } from 'lucide-react';
 import { apiFetch, formatDateTime, formatKobo } from '@/lib/api-client';
 import { AdminShell } from '@/components/layouts/AdminShell';
@@ -99,6 +100,7 @@ function AdminPayinContent() {
   const [selectedUserId, setSelectedUserId] = useState('');
   const [amountNaira, setAmountNaira] = useState('200000');
   const [simAmountNaira, setSimAmountNaira] = useState('100000');
+  const [zenithPayout, setZenithPayout] = useState(false);
   const [simSubmitting, setSimSubmitting] = useState(false);
   const [latestSim, setLatestSim] = useState<{ reference: string; authorizationUrl: string; amountMinor: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -150,8 +152,9 @@ function AdminPayinContent() {
         amountMinor: string;
       }>('/api/admin/salary-simulation', {
         method: 'POST',
-        body: JSON.stringify({ targetUserId: selectedUserId, amountNaira: simAmountNaira }),
+        body: JSON.stringify({ targetUserId: selectedUserId, amountNaira: simAmountNaira, zenithPayout }),
       });
+      setZenithPayout(false);
       setLatestSim(res);
       toast('success', `Sandbox Salary Simulation ${res.reference} initialized.`);
       await loadSimulations();
@@ -219,7 +222,7 @@ function AdminPayinContent() {
           </div>
 
           <form onSubmit={handleInitSimulation} className="mt-4 grid gap-4 sm:grid-cols-3 sm:items-end">
-            <Select label="Eligible test customer" value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)}>
+            <Select label="Eligible test customer" value={selectedUserId} onChange={(e) => { setSelectedUserId(e.target.value); setZenithPayout(false); }}>
               {eligibleUsers.map((u) => (
                 <option key={u.userId} value={u.userId}>
                   {u.name} ({u.email})
@@ -235,6 +238,11 @@ function AdminPayinContent() {
               value={simAmountNaira}
               onChange={(e) => setSimAmountNaira(e.target.value)}
             />
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={zenithPayout} onChange={e => setZenithPayout(e.target.checked)} />
+              Use Paystack Test Mode for active Zenith 057 / 1000000001 rules on this checkout.
+              Requires a separate Paystack test balance and may require OTP. Other rules are unchanged.
+            </label>
             <Button type="submit" loading={simSubmitting}>
               Initialize Sandbox Salary Simulation
             </Button>
@@ -287,6 +295,11 @@ function AdminPayinContent() {
                         <StatusBadge status={sim.status} />
                       </div>
                     </div>
+                    {sim.purpose === 'PAYSTACK_ZENITH_TEST' && sim.salaryCreditId && (
+                      <Link className="text-sm underline" href={`/admin/transactions/${sim.salaryCreditId}`}>
+                        Check Paystack test payout or approve OTP
+                      </Link>
+                    )}
                     {sim.execution && (
                       <div className="mt-2 rounded-[10px] bg-surface-muted p-2.5 text-xs">
                         <p className="text-ink-muted">
@@ -328,7 +341,7 @@ function AdminPayinContent() {
           <Card>
             <h2 className="text-base font-semibold text-ink">Initiate Sandbox Salary Pay-In</h2>
             <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-              <Select label="Eligible customer" value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)}>
+              <Select label="Eligible customer" value={selectedUserId} onChange={(e) => { setSelectedUserId(e.target.value); setZenithPayout(false); }}>
                 {eligibleUsers.map((u) => (
                   <option key={u.userId} value={u.userId}>
                     {u.name} ({u.email}) — {u.providerWalletRef}

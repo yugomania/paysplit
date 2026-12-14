@@ -1,11 +1,19 @@
+import * as auth from '@/server/auth';
+import { POST as simulate } from '@/app/api/admin/transfers/[id]/simulate/route';
+import { POST as verify } from '@/app/api/admin/transfers/[id]/verify/route';
+import { refreshZenithTransfer } from '@/server/split-service';
+import { dispatchZenithTransfer, zenithPurpose } from '@/server/providers/zenith-test';
+import { PaystackError } from '@/server/providers/paystack';
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 import { eq } from 'drizzle-orm';
 import { encryptString, hashPassword } from '@/server/crypto';
 import {
   beneficiaries,
+  transfers,
   kycProfiles,
   ledgerTransactions,
   paystackSalarySimulations,
@@ -411,5 +419,109 @@ describe('Prompt 08B: Paystack Provider, Webhook Security & Split Simulation', (
     expect(simRow?.status).toBe('COMPLETED');
     expect(simRow?.salaryCreditId).toBe(simJson.salaryCreditId);
     expect(simRow?.executionId).toBe(simJson.executionId);
+  });
+  it('routes only the opted-in Zenith fixture to Paystack, holds OTP and verifies before settlement', async () => {
+    vi.stubEnv('PAYSTACK_BASE_URL', 'https://api.paystack.co');
+    vi.stubEnv('PAYSTACK_PUBLIC_KEY', 'pk_test_dummy');
+    vi.stubEnv('PAYSTACK_SECRET_KEY', 'sk_test_dummy');
+    vi.stubEnv('APP_ENV', 'assessment');
+    vi.stubEnv('SANDBOX_SIMULATION_ENABLED', 'true');
+    const simRef = 'ps_salsim_' + crypto.randomUUID();
+    createdEventIds.push('ps_charge.success_' + simRef);
+    const admin = vi.spyOn(auth, 'requireAdmin').mockResolvedValue({
+      id:userId, email:'admin@example.com', role:'ADMIN', firstName:'Test', lastName:'Admin',
+      country:'NG', phone:null, emailVerified:true, kycStatus:'APPROVED',
+    });
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://localhost:3000');
+    const request = vi.spyOn(paystackProvider, 'testTransferRequest');
+    const checkout = vi.spyOn(paystackProvider, 'verifyTransaction');
+    try {
+      await withAdminTx(async tx => {
+        await tx.update(beneficiaries).set({ bankCode: '057', accountNumberEnc: encryptString('1000000001'),
+          accountLast4: '0001' }).where(eq(beneficiaries.id, benId));
+        await tx.insert(paystackSalarySimulations).values({
+          adminUserId: userId, targetUserId: userId, amountMinor: 10_000_000n, currency: 'NGN',
+          reference: simRef, purpose: zenithPurpose, status: 'PENDING',
+        });
+      });
+      checkout.mockResolvedValueOnce({ reference: simRef, status: 'success', amountMinor: 10_000_000n,
+        currency: 'NGN', customerEmail: 'ada@example.com', metadata: {kind:'sandbox_salary_simulation'}, channel:'card' });
+      let ref = '';
+      let status = 'otp';
+      let amount = 1_000_000;
+      request.mockImplementation(async (_method, path, body) => {
+        if (path.startsWith('/bank/resolve')) return {account_name:'QA TEST', account_number:'1000000001'};
+        if (path === '/transferrecipient') return {recipient_code:'RCP_test'};
+        if (path === '/transfer') {
+          ref = (body as {reference:string}).reference;
+          return {status:'otp'};
+        }
+        if (path === '/transfer/finalize_transfer') {
+          status = 'success';
+          return { status:'pending' };
+        }
+        if (path !== '/transfer/verify/' + ref) throw new Error('Unexpected request');
+        return { reference:ref, amount, status, domain:'test', currency:'NGN', transfer_code:'TRF_test',
+          recipient: {details:{bank_code:'057', account_number:'1000000001'}} };
+      });
+      const raw = JSON.stringify({event:'charge.success',data:{reference:simRef,domain:'test'}});
+      const send = () => paystackWebhookPost(new Request('http://localhost:3000/api/webhooks/paystack', {
+        method:'POST', headers:{'content-type':'application/json','paystack-signature':signPaystackV2(raw,testSecret)},body:raw,
+      }));
+      expect((await send()).status).toBe(200);
+      expect((await send()).status).toBe(200);
+      expect(ref).toMatch(/^pszen_/);
+      const row = async () => (await withAdminTx(tx => tx.select().from(transfers).where(eq(transfers.reference,ref))))[0];
+      expect(await row()).toMatchObject({status:'PENDING',providerTransferId:'TRF_test'});
+      expect((await refreshZenithTransfer(ref))?.otpRequired).toBe(true);
+      status = 'success';
+      amount++;
+      await expect(refreshZenithTransfer(ref)).rejects.toThrow('mismatch');
+      expect((await row())?.status).toBe('PENDING');
+      amount--;
+      status = 'otp';
+      const post = (body: object) => new Request('http://localhost:3000/api/admin/transfers/' + ref + '/verify', {
+        method:'POST', headers:{'content-type':'application/json',origin:'http://localhost:3000'},body:JSON.stringify(body),
+      });
+      const ctx = {params:Promise.resolve({id:ref})};
+      expect((await simulate(post({outcome:'SUCCEEDED'}),ctx)).status).toBe(403);
+      expect((await row())?.status).toBe('PENDING');
+      expect((await verify(post({otp:'123456'}),ctx)).status).toBe(200);
+      expect((await verify(post({otp:'123456'}),ctx)).status).toBe(200);
+      expect(request.mock.calls.filter(c => c[1] === '/transfer/finalize_transfer')).toHaveLength(1);
+      await refreshZenithTransfer(ref);
+      await refreshZenithTransfer(ref);
+      expect((await row())?.status).toBe('SUCCEEDED');
+      expect(request.mock.calls.filter(c => c[1] === '/transfer')).toHaveLength(1);
+      status = 'reversed';
+      await refreshZenithTransfer(ref);
+      expect((await row())?.status).toBe('REVERSED');
+    } finally {
+      admin.mockRestore();
+      request.mockRestore();
+      checkout.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('blocks live credentials and never simulates success on insufficient Paystack balance', async () => {
+    const spy = vi.spyOn(paystackProvider, 'testTransferRequest');
+    const input = {reference:'pszen_' + 'a'.repeat(32), amountMinor:100000n};
+    try {
+      vi.stubEnv('PAYSTACK_BASE_URL', 'https://api.paystack.co');
+      vi.stubEnv('PAYSTACK_PUBLIC_KEY', 'pk_test_dummy');
+      vi.stubEnv('PAYSTACK_SECRET_KEY', 'sk_live_forbidden');
+      await expect(dispatchZenithTransfer(input)).rejects.toThrow();
+      expect(spy).not.toHaveBeenCalled();
+      vi.stubEnv('PAYSTACK_SECRET_KEY', 'sk_test_dummy');
+      spy.mockResolvedValueOnce({account_name:'QA TEST',account_number:'1000000001'})
+        .mockResolvedValueOnce({recipient_code:'RCP_test'})
+        .mockRejectedValueOnce(new PaystackError('balance','Insufficient balance',400));
+      expect(await dispatchZenithTransfer(input)).toMatchObject({incomingStatus:'FAILED'});
+      expect(spy).toHaveBeenCalledTimes(3);
+    } finally {
+      spy.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });

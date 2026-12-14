@@ -240,7 +240,7 @@ function BeneficiariesContent() {
           </div>
           {resolvedName && (
             <p className="rounded-sm bg-success-bg px-3 py-2 text-xs font-medium text-success">
-              Verified account name: {resolvedName}
+              {/sandbox/i.test(resolvedName) ? 'Simulated account name' : 'Verified account name'}: {resolvedName}
             </p>
           )}
           <Input label="Optional narration" value={narration} onChange={(e) => setNarration(e.target.value)} placeholder="Monthly support" />

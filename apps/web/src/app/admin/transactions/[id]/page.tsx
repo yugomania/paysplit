@@ -27,8 +27,40 @@ interface AdminTxDetailDto {
     actualMinor: string;
     status: string;
     reason: string | null;
-    transfer: { reference: string; status: string; failureReason: string | null } | null;
+    transfer: { providerTransferId: string | null; reference: string; status: string; failureReason: string | null } | null;
   }>;
+}
+
+function PaystackTestStatus({ reference, refresh }: { reference: string; refresh: () => Promise<void> }) {
+  const [needsOtp, setNeedsOtp] = useState(false);
+  const [otp, setOtp] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { toast } = useToast();
+  async function verify(finalize: boolean) {
+    setBusy(true);
+    try {
+      const res = await apiFetch<{otpRequired: boolean; status: string}>(`/api/admin/transfers/${reference}/verify`, {
+        method: 'POST', body: JSON.stringify(finalize ? { otp } : {}),
+      });
+      setNeedsOtp(res.otpRequired);
+      toast('success', res.otpRequired ? 'Paystack requires an OTP.' : 'Paystack test status: ' + res.status);
+      await refresh();
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not verify transfer');
+    } finally {
+      setBusy(false);
+      setOtp('');
+    }
+  }
+  return <div className="flex flex-wrap items-center gap-2">
+    <Button disabled={busy} onClick={() => void verify(false)}>Check Paystack test status</Button>
+    {needsOtp && <>
+      <input type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+        aria-label="Paystack test OTP" placeholder="Test OTP" className="w-28 rounded border p-2"
+        value={otp} onChange={e => setOtp(e.target.value)} />
+      <Button disabled={busy || !/^\d{6}$/.test(otp)} onClick={() => void verify(true)}>Approve test payout</Button>
+    </>}
+  </div>;
 }
 
 function AdminTransactionDetailContent() {
@@ -124,7 +156,13 @@ function AdminTransactionDetailContent() {
                 <div className="text-right space-y-1.5">
                   <p className="tabular-nums font-semibold text-ink">{formatKobo(item.actualMinor)}</p>
                   <StatusBadge status={item.status} />
-                  {item.transfer && process.env.NODE_ENV !== 'production' && (
+                  {item.transfer?.reference.startsWith('pszen_') && (
+                    <div>
+                      {item.transfer.failureReason && <p className="text-sm text-danger">{item.transfer.failureReason}</p>}
+                      <PaystackTestStatus reference={item.transfer.reference} refresh={load} />
+                    </div>
+                  )}
+                  {item.transfer && item.transfer.providerTransferId?.startsWith('sim_trf_') && process.env.NODE_ENV !== 'production' && (
                     <div className="flex flex-wrap justify-end gap-1.5 pt-1">
                       {item.transfer.status !== 'SUCCEEDED' && item.transfer.status !== 'REVERSED' && (
                         <Button

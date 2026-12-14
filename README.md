@@ -159,12 +159,22 @@ flowchart LR
 - **Mode:** `KYC_PROVIDER_MODE=dojah` (`https://sandbox.dojah.io`)
 - Use official Dojah sandbox test BVN/NIN identities (e.g., `22222222222` / `70123456789`). Never enter real government IDs or personal biometric expectations—Dojah sandbox returns simulated liveness responses and does not perform live ID-photo face matching.
 
+### Optional Paystack test payout for a Zenith beneficiary
+
+1. Use a dedicated assessment customer with an active salary account. On `/beneficiaries`, select Zenith Bank (057), enter Paystack's [test account](https://paystack.com/docs/payments/test-payments/) `1000000001` and save. The saved fixture name is simulated. PaySplit resolves the recipient again with Paystack before sending.
+2. Activate a single fixed beneficiary rule for that account. Pause other rules for a clear test. Check the Paystack Test Mode balance separately. Salary checkout does not establish that payout funds are available.
+3. On `/admin/payin`, select the customer, enter a test salary covering the rule and tick **Use Paystack Test Mode** before initializing checkout. The option is off by default. Only matching rules in this automatic split use this route. Manual splits and other fixtures retain their existing behavior.
+4. Complete the test checkout. Open the payout link on the salary row and select **Check Paystack test status**. If prompted, use the test OTP in the admin form only. Refresh the existing reference to check an uncertain result. Do not start another checkout to retry it.
+5. Confirm the same `pszen_` reference, amount and outcome in Paystack Test Mode and PaySplit. A completed salary checkout alone proves no beneficiary settlement. The simulator cannot override a provider result. Verified failures release the hold. Ambiguous results stay in flight for verification.
+
+Requires assessment simulation enabled, Paystack test keys, the official Paystack API origin and signed webhook delivery. This path uses Paystack's [transfer API](https://paystack.com/docs/api/transfer/). Automated tests isolate provider calls. A successful provider payout still needs independent sandbox confirmation.
+
 ### Synthetic Beneficiary Fixtures (Assessment Simulator)
 Use these test accounts on `/beneficiaries`:
 
 | Bank (Code) | Account Number | Expected Outcome |
 |---|---|---|
-| Zenith Bank (`057`) | `1000000001` | Successful |
+| Zenith Bank (`057`) | `1000000001` | Simulated success by default, Paystack result when explicitly selected above |
 | GTBank (`058`) | `1000000002` | Successful |
 | Access Bank (`044`) | `1000000003` | Successful |
 | First Bank (`011`) | `1000000004` | Pending (admin simulatable) |
@@ -204,5 +214,5 @@ Use these test accounts on `/beneficiaries`:
 ## Known Limitations
 - **Sandbox-Only Operation:** No real-money settlement occurs.
 - **Dojah Biometric Scope:** Dojah sandbox performs simulated liveness checks without live ID-photo facial matching.
-- **External Beneficiary Settlement:** HePaid sandbox `/v1/banks/resolve` returns `422 invalid_recipient` and Paystack test transfers require OTP with `0` test balance; external Beneficiary payouts use the isolated Assessment Simulator.
+- **External Beneficiary Settlement:** HePaid sandbox `/v1/banks/resolve` returns `422 invalid_recipient` in previous tests. Paystack previously requested OTP and showed zero test balance. Only the opted-in Zenith test flow above attempts a Paystack payout for a fixture.
 - **HePaid Webhook:** `HEPAID_WEBHOOK_SECRET` registration awaits HePaid Console access; synchronous Admin Sandbox Pay-In operates independently.

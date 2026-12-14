@@ -1,3 +1,4 @@
+import { isZenithTransfer } from '@/server/providers/zenith-test';
 import { eq } from 'drizzle-orm';
 import type { TransferStatus } from '@paysplit/core';
 import { salaryAccounts, webhookEvents, withAdminTx } from '@/server/db';
@@ -115,7 +116,7 @@ export async function POST(req: Request) {
           fee?: number;
           failureReason?: string | null;
         };
-        if (tData.reference) {
+        if (tData.reference && !isZenithTransfer(tData.reference)) {
           await applyTransferOutcome({
             reference: tData.reference,
             incomingStatus: mapped,
