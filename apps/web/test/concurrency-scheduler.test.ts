@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -5,21 +6,23 @@ vi.mock('server-only', () => ({}));
 
 const mockCookieJar = new Map<string, string>();
 let mockHeaders = new Headers();
+const requestContext = new AsyncLocalStorage<{ jar: Map<string, string>; headers: Headers }>();
+const currentJar = () => requestContext.getStore()?.jar ?? mockCookieJar;
 
 vi.mock('next/headers', () => ({
   cookies: async () => ({
     get: (name: string) => {
-      const v = mockCookieJar.get(name);
+      const v = currentJar().get(name);
       return v !== undefined ? { name, value: v } : undefined;
     },
     set: (name: string, value: string) => {
-      mockCookieJar.set(name, value);
+      currentJar().set(name, value);
     },
     delete: (name: string) => {
-      mockCookieJar.delete(name);
+      currentJar().delete(name);
     },
   }),
-  headers: async () => mockHeaders,
+  headers: async () => requestContext.getStore()?.headers ?? mockHeaders,
 }));
 
 import { eq, inArray } from 'drizzle-orm';
@@ -217,15 +220,19 @@ describe.skipIf(!HAS_DB)('Phase B & C: Scheduler Auth and Concurrent Salary Acco
       };
     });
 
-    // Run c2 (first attempt fails) and c3 (succeeds) concurrently
-    mockCookieJar.set('paysplit_session', c2.cookie.split('=')[1]!);
-    const p2Fail = salaryPost(postReq(`${ORIGIN}/api/salary-account`, {}, c2.cookie));
-    mockCookieJar.set('paysplit_session', c3.cookie.split('=')[1]!);
-    const p3Ok = salaryPost(postReq(`${ORIGIN}/api/salary-account`, {}, c3.cookie));
-
-    const [r2Fail, r3Ok] = await Promise.all([p2Fail, p3Ok]);
+    // Each concurrent request needs its own Next.js cookie and header context.
+    const createFor = (cookie: string) => {
+      const req = postReq(`${ORIGIN}/api/salary-account`, {}, cookie);
+      const jar = new Map([['paysplit_session', cookie.slice('paysplit_session='.length)]]);
+      return requestContext.run({ jar, headers: req.headers }, () => salaryPost(req));
+    };
+    const [r2Fail, r3Ok] = await Promise.all([createFor(c2.cookie), createFor(c3.cookie)]);
     expect(r2Fail.status).toBeGreaterThanOrEqual(500);
     expect(r3Ok.status).toBe(201);
+    const ref2 = `ps_w_${c2.user.id.replace(/-/g, '')}`;
+    const ref3 = `ps_w_${c3.user.id.replace(/-/g, '')}`;
+    expect(callsByRef.get(ref2)).toBe(1);
+    expect(callsByRef.get(ref3)).toBe(1);
 
     // c2 should be FAILED with kycSecrets preserved so retry succeeds with same deterministic reference
     const [c2AfterFail] = await withAdminTx((tx) =>
@@ -236,8 +243,9 @@ describe.skipIf(!HAS_DB)('Phase B & C: Scheduler Auth and Concurrent Salary Acco
     expect(c2Secrets).toHaveLength(1);
 
     // Retry c2 -> succeeds with same reference, becomes ACTIVE, purges kycSecrets
-    mockCookieJar.set('paysplit_session', c2.cookie.split('=')[1]!);
-    const r2Retry = await salaryPost(postReq(`${ORIGIN}/api/salary-account`, {}, c2.cookie));
+    const r2Retry = await createFor(c2.cookie);
+    expect(callsByRef.get(ref2)).toBe(2);
+    expect(callsByRef.get(ref3)).toBe(1);
     expect(r2Retry.status).toBe(201);
     const j2Retry = (await r2Retry.json()) as { data: { status: string; providerWalletRef: string } };
     expect(j2Retry.data.status).toBe('ACTIVE');
