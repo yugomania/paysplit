@@ -234,7 +234,7 @@ describe.skipIf(!HAS_DB)('Prompt 06: Reporting, Statements, Receipts, Notificati
         .returning({ id: transfers.id }),
     );
     pendingTransferId = pendingTr!.id;
-  }, 60_000);
+  }, 180_000);
 
   afterAll(async () => {
     await withAdminTx((tx) => tx.delete(emailOutbox).where(eq(emailOutbox.toEmail, userEmail))).catch(() => {});

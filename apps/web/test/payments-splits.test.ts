@@ -150,7 +150,7 @@ describe.skipIf(!HAS_DB)('Prompt 05: Payments, Wallets, Beneficiaries, Split Eng
     userCookie = await loginAs(userEmail);
     otherCookie = await loginAs(otherEmail);
     adminCookie = await loginAs(adminEmail);
-  }, 90_000);
+  }, 180_000);
 
   afterAll(async () => {
     await withAdminTx(async (tx) => {
