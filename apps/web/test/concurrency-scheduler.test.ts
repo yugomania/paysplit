@@ -248,4 +248,40 @@ describe.skipIf(!HAS_DB)('Phase B & C: Scheduler Auth and Concurrent Salary Acco
     );
     expect(c2SecretsAfter).toHaveLength(0);
   }, 60_000);
+
+  it('recovers stale unlinked PENDING claims via GET-before-retry without permanent lockout', async () => {
+    const c4 = await createEligibleCustomer('d');
+    createdEmails.push(c4.email);
+
+    // Simulate a server crash after claiming PENDING (>2 minutes ago) before providerWalletId was persisted
+    await withAdminTx((tx) =>
+      tx.insert(salaryAccounts).values({
+        userId: c4.user.id,
+        providerWalletRef: `ps_w_${c4.user.id.replace(/-/g, '')}`,
+        currency: 'NGN',
+        status: 'PENDING',
+        accounts: [],
+        updatedAt: new Date(Date.now() - 3 * 60 * 1000),
+      }),
+    );
+
+    const provider = getPaymentProvider();
+    const getSpy = vi.spyOn(provider, 'getWallet').mockRejectedValueOnce(new Error('404 Not Found'));
+    const createSpy = vi.spyOn(provider, 'createSalaryWallet').mockResolvedValueOnce({
+      providerWalletId: `hp_wal_${runId}_d`,
+      reference: `ps_w_${c4.user.id.replace(/-/g, '')}`,
+      status: 'ACTIVE',
+      availableMinor: 0n,
+      inTransitMinor: 0n,
+      accounts: [{ bankCode: '035', bankName: 'Wema Bank', accountNumber: '0055667788', accountName: 'Conc d' }],
+    });
+
+    mockCookieJar.set('paysplit_session', c4.cookie.split('=')[1]!);
+    const res = await salaryPost(postReq(`${ORIGIN}/api/salary-account`, {}, c4.cookie));
+    expect(res.status).toBe(201);
+    const json = (await res.json()) as { data: { status: string } };
+    expect(json.data.status).toBe('ACTIVE');
+    expect(getSpy).toHaveBeenCalledTimes(1);
+    expect(createSpy).toHaveBeenCalledTimes(1);
+  }, 60_000);
 });

@@ -87,6 +87,8 @@ export async function GET() {
   }
 }
 
+const STALE_PENDING_CLAIM_MS = 2 * 60 * 1000;
+
 export async function POST(req: Request) {
   try {
     await assertCsrf(req);
@@ -97,7 +99,7 @@ export async function POST(req: Request) {
       return acct ?? null;
     });
 
-    if (existing && (existing.status === 'ACTIVE' || existing.status === 'PENDING')) {
+    if (existing && existing.status === 'ACTIVE') {
       return jsonOk({
         id: existing.id,
         providerWalletRef: existing.providerWalletRef,
@@ -105,6 +107,56 @@ export async function POST(req: Request) {
         accounts: existing.accounts,
         expectedDayOfMonth: existing.expectedDayOfMonth,
       });
+    }
+
+    let staleReclaimed = false;
+    if (existing && existing.status === 'PENDING') {
+      const isStaleUnlinked =
+        !existing.providerWalletId && Date.now() - existing.updatedAt.getTime() > STALE_PENDING_CLAIM_MS;
+      if (!isStaleUnlinked) {
+        return jsonOk({
+          id: existing.id,
+          providerWalletRef: existing.providerWalletRef,
+          status: existing.status,
+          accounts: existing.accounts,
+          expectedDayOfMonth: existing.expectedDayOfMonth,
+        });
+      }
+
+      // GET-before-retry for stale unlinked PENDING claims (e.g. prior process crash before persistence)
+      try {
+        const snap = await getPaymentProvider().getWallet(existing.providerWalletRef);
+        const recovered = await withTenantTx(user.id, async (tx) => {
+          const updated = await tx
+            .update(salaryAccounts)
+            .set({
+              providerWalletId: snap.providerWalletId,
+              status: snap.status,
+              accounts: snap.accounts,
+              failureReason: null,
+              updatedAt: new Date(),
+            })
+            .where(and(eq(salaryAccounts.userId, user.id), ne(salaryAccounts.status, 'ACTIVE')))
+            .returning();
+          const row =
+            updated[0] ??
+            (await tx.select().from(salaryAccounts).where(eq(salaryAccounts.userId, user.id)).limit(1))[0]!;
+          if (row.status === 'ACTIVE') {
+            await tx.delete(kycSecrets).where(eq(kycSecrets.userId, user.id));
+          }
+          return row;
+        });
+        return jsonOk({
+          id: recovered.id,
+          providerWalletRef: recovered.providerWalletRef,
+          status: recovered.status,
+          accounts: recovered.accounts,
+          expectedDayOfMonth: recovered.expectedDayOfMonth,
+        });
+      } catch {
+        // Provider has no record for this reference; allow atomic stale-PENDING reclaim below.
+        staleReclaimed = true;
+      }
     }
 
     const secretRow = await withTenantTx(user.id, async (tx) => {
@@ -146,6 +198,19 @@ export async function POST(req: Request) {
           .update(salaryAccounts)
           .set({ status: 'PENDING', failureReason: null, updatedAt: new Date() })
           .where(and(eq(salaryAccounts.userId, user.id), eq(salaryAccounts.status, 'FAILED')))
+          .returning();
+        if (updated[0]) return { claimed: true as const, row: updated[0] };
+      } else if (staleReclaimed && existing.status === 'PENDING') {
+        const updated = await tx
+          .update(salaryAccounts)
+          .set({ failureReason: null, updatedAt: new Date() })
+          .where(
+            and(
+              eq(salaryAccounts.userId, user.id),
+              eq(salaryAccounts.status, 'PENDING'),
+              eq(salaryAccounts.updatedAt, existing.updatedAt),
+            ),
+          )
           .returning();
         if (updated[0]) return { claimed: true as const, row: updated[0] };
       }

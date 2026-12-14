@@ -39,7 +39,7 @@ PaySplit is an automated salary-partitioning and disbursement web application bu
 - **Hosting & Automation:** Vercel Hobby (application & daily cron), GitHub Actions (CI with PostgreSQL 16 service container + 15-minute scheduler workflow)
 
 ### Development & Verification Tooling (Not Bundled at Runtime)
-- **Testing:** Vitest (`@paysplit/core` unit/property tests and `@paysplit/web` restricted-runtime integration tests — 80 automated tests across 15 test files), Playwright (browser verification)
+- **Testing:** Vitest (`@paysplit/core` unit/property tests and `@paysplit/web` restricted-runtime integration tests — 81 automated tests across 15 test files), Playwright (browser verification)
 - **Code Quality & Security Scanning:** ESLint, TypeScript (`tsc --noEmit`), Gitleaks
 
 ---
