@@ -1,53 +1,207 @@
 # PaySplit
 
-Automated salary-splitting fintech application (Nigeria / `NGN`) built with Next.js App Router, TypeScript, Tailwind CSS, Radix UI, Drizzle ORM, Neon PostgreSQL, and a provider-independent `@paysplit/core` financial domain package.
+PaySplit is an automated salary-partitioning and disbursement web application built for Nigerian (`NGN`) earners. Once a user's incoming salary is confirmed in their dedicated virtual collection account, PaySplit automatically partitions the funds across priority-ordered savings Goal Wallets and external Beneficiaries according to fixed-amount or percentage rules backed by a double-entry financial ledger.
 
-- **Reporting, Statements & Notifications (Milestone 3A):**
-  - `GET /api/dashboard`, `GET /api/transactions`, `GET /api/transactions/[id]`, `GET /api/transactions/[id]/receipt` (PDF via `pdfkit`, eligible only for `SUCCEEDED` transactions), `GET /api/statements` (JSON, CSV with formula-injection neutralization, and PDF reconciled with `ledger_entries`).
-  - `GET/PATCH /api/notifications`, `GET/PATCH /api/me/notifications` (preference-aware optional alerts; mandatory security/service notices always delivered).
-  - `GET /api/admin/overview`, `GET /api/admin/users`, `GET /api/admin/users/[id]`, `GET /api/admin/transactions`, `GET /api/admin/transactions/[id]`.
-  - **PDF & CSV Tool Choices:** `pdfkit` (`serverExternalPackages`) generates receipts and statements in pure Node.js on Vercel Hobby without headless Chromium or paid PDF APIs; CSV export uses an in-house RFC 4180 serializer with `=`, `+`, `-`, `@`, `\t`, `\r` prefix neutralization.
+---
 
-## Repository Status
-**Current stage:** Pre-Deployment Audit Remediation Complete (Prompt 08I). Double-entry ledger, Neon PostgreSQL least-privilege runtime (`paysplit_runtime`) + RLS, customer & admin authentication + password recovery, Dojah/Demo KYC with bounded `kyc_secrets` retention, HePaid & Paystack sandbox integrations, `APP_ENV=assessment` sandbox isolation, scheduled `/api/internal/tick` (`vercel.json` + `.github/workflows/tick.yml`), Postgres 16 CI, and Figma-aligned UI are implemented and verified.
+## Live Application (Assessment Sandbox)
 
-## Payment Provider & Sandbox Setup (HePaid)
-- **Base URL (Test):** `https://hepaid-be-dev-14573850302.europe-west1.run.app/v1` (`HEPAID_BASE_URL`)
-- **Required Env Vars:** `HEPAID_BASE_URL`, `HEPAID_SECRET_KEY` (`hp_test_sk_...`), `HEPAID_WEBHOOK_SECRET` (`whsec_...`)
-- **Webhook Endpoint:** `POST /api/webhooks/hepaid` (verifies `HePaid-Signature: t=...,v1=...` over raw body, enforces mode isolation, deduplicates via `webhook_events`, and handles `wallet.credited`, `transfer.succeeded`, `transfer.failed`, `transfer.reversed`, and `ping`).
-- **Admin Sandbox Pay-In (`FR-32`):** Authenticated admins use `GET/POST /api/admin/payin` to inspect eligible users (`emailVerifiedAt` + `APPROVED` KYC + `ACTIVE` salary account) and initiate sandbox salary credits via `POST /v1/wallets/{wallet}/credits`, exercising the same `confirmSalaryCredit` + `executeSplit` ledger flow.
-- **Known Limitations:** Live ZeptoMail SMTP delivery and live Dojah KYC verification remain unverified until authorized sandbox credentials are supplied (`KYC_PROVIDER_MODE=demo` provides deterministic synthetic KYC that is hard-blocked under `hp_live_*` keys). `HEPAID_WEBHOOK_SECRET` must be configured in the HePaid Console once the public HTTPS URL is deployed.
+- **Customer Application:** [https://paysplit-gamma.vercel.app](https://paysplit-gamma.vercel.app)
+- **Customer Registration:** [https://paysplit-gamma.vercel.app/register](https://paysplit-gamma.vercel.app/register)
+- **Customer Sign In:** [https://paysplit-gamma.vercel.app/login](https://paysplit-gamma.vercel.app/login)
+- **Administrator Console:** [https://paysplit-gamma.vercel.app/admin/login](https://paysplit-gamma.vercel.app/admin/login)
 
-## Quick Start
+> **Sandbox Notice:** This deployment operates strictly in **Assessment Sandbox Mode** (`APP_ENV=assessment`, `SANDBOX_SIMULATION_ENABLED=true`). No real-money banking settlement occurs.
 
-1. **Install dependencies:**
+---
+
+## Key Features
+
+- **Authentication & Recovery:** Registration with email verification, rate-limited verification resend, login/logout, role-separated customer and administrator password recovery, and reauthenticated password changes.
+- **Nigerian Sandbox KYC:** Country/phone onboarding, BVN/NIN lookup and webcam/upload liveness via Dojah Sandbox (`KYC_PROVIDER_MODE=dojah`), plus deterministic Demo mode (`KYC_PROVIDER_MODE=demo`), normalized status tracking, and server-side financial gating.
+- **Dedicated Salary Collection Account & Schedule:** One-time virtual collection account provisioning per verified, KYC-approved user and expected monthly salary day (1–31 with short-month clamping).
+- **Wallets & Beneficiaries:** Categorized Goal Wallets with optional targets, internal Wallet-to-Salary transfers, Nigerian bank listing, account name resolution, and masked Beneficiary management.
+- **Priority Split Engine:** Fixed (`NGN`) and Percentage (`basis points` of original confirmed salary) rules, priorities 1–10 with `createdAt` tie-breaking, draft/activate/pause/resume/soft-delete lifecycle, automatic splitting on confirmed salary credits, and explicit-confirmation manual **Run Split Now** with stale-preview protection.
+- **Double-Entry Accounting & Reporting:** Immutable `ledger_transactions` and `ledger_entries` enforced by PostgreSQL deferred balance triggers, transaction history with search/filters, PDF receipts (`pdfkit`), reconciled JSON/CSV/PDF statements, and reauthenticated personal data export (`GET /api/me/export`).
+- **Notifications & Admin Oversight:** In-app notification feed, preference-aware transactional emails via ZeptoMail + durable `email_outbox`, scheduled monthly split summaries, admin overview metrics, masked customer inspection, and sandbox salary pay-in/simulation controls.
+
+---
+
+## Technology Stack
+
+### Application & Infrastructure
+- **Frontend & Full-Stack Framework:** Next.js 16.5 (App Router, Node.js runtime), React 19, TypeScript (strict mode)
+- **Styling & UI Primitives:** Tailwind CSS, Radix UI (`@radix-ui/react-dialog`), `lucide-react`, locally bundled `@fontsource/inter`
+- **Database & ORM:** Neon PostgreSQL (`paysplit_runtime` least-privilege role + Row-Level Security), Drizzle ORM, `pg`
+- **Validation & Security:** Zod, `@node-rs/argon2` (Argon2id), AES-256-GCM encryption for temporary secrets & sensitive outbox payloads
+- **Documents & Email:** `pdfkit` (receipts & statements), `nodemailer` (ZeptoMail SMTP)
+- **External Sandbox Providers:** HePaid (virtual accounts, bank list), Paystack (Test Mode checkout & signed webhooks), Dojah (Sandbox BVN/NIN lookup & liveness)
+- **Hosting & Automation:** Vercel Hobby (application & daily cron), GitHub Actions (CI with PostgreSQL 16 service container + 15-minute scheduler workflow)
+
+### Development & Verification Tooling (Not Bundled at Runtime)
+- **Testing:** Vitest (`@paysplit/core` unit/property tests and `@paysplit/web` restricted-runtime integration tests), Playwright (browser verification)
+- **Code Quality & Security Scanning:** ESLint, TypeScript (`tsc --noEmit`), Gitleaks
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+  User["Customer / Admin Browser"] --> NextApp["Next.js App Router (Vercel)"]
+  NextApp --> Auth["Auth, CSRF & RBAC Guards"]
+  NextApp --> Domain["@paysplit/core Split & Ledger Engine"]
+  NextApp --> DB[("Neon PostgreSQL (RLS + Deferred Triggers)")]
+  NextApp --> Outbox["Encrypted Email Outbox"]
+  Outbox --> SMTP["ZeptoMail SMTP"]
+  NextApp --> Providers["HePaid / Paystack / Dojah Sandboxes"]
+  Providers -- "Signed Webhooks" --> NextApp
+  Scheduler["Vercel Cron / GitHub Actions"] -- "Bearer Token" --> Tick["/api/internal/tick"]
+  Tick --> DB
+  Tick --> Outbox
+```
+
+---
+
+## Financial Architecture
+
+- **Integer Minor Units:** All monetary values use `bigint` kobo (`1 NGN = 100 kobo`). Percentage rules use integer basis points (`100 bps = 1.00%`). No floating-point arithmetic is used.
+- **Calculation Base & Priority:** Percentage rules always compute against the **original confirmed salary** (not the remaining balance), evaluated in ascending priority (`1` to `10`, `createdAt` tie-breaker).
+- **Insufficient Funds:** Rules are **full-or-skip**—if remaining available funds cannot cover a rule's full requested amount, that rule is skipped (`SKIPPED`) and subsequent affordable rules continue; any unallocated remainder stays in `USER_SALARY`.
+- **Double-Entry Ledger:** Every salary deposit, wallet allocation, wallet-to-salary move, transfer hold, settlement, failure release, and reversal posts balanced `DEBIT`/`CREDIT` rows verified by deferred PostgreSQL constraint triggers (`enforce_ledger_transaction_balanced`).
+- **Idempotency & Recovery:** Salary credits deduplicate by `providerEventId` and `payCycleKey`; manual splits require explicit confirmation, `idempotencyKey`, and fresh preview validation; interrupted `CONFIRMED` credits are recovered safely by `recoverInterruptedSalaryCredits()`.
+
+### Practical Split Example (`₦100,000` Salary)
+
+| Destination | Rule | Expected Allocation |
+|---|---|---|
+| Rent Wallet | 30% | ₦30,000 |
+| Savings Wallet | 20% | ₦20,000 |
+| Beneficiary A | 15% | ₦15,000 |
+| Beneficiary B | Fixed | ₦10,000 |
+| Remaining Salary | Unallocated balance | ₦25,000 |
+| **Total** | | **₦100,000** |
+
+> *Note:* In sandbox assessment mode, the two external Beneficiary outcomes use the isolated Assessment Beneficiary Simulator unless genuine provider settlement is enabled by the provider.
+
+---
+
+## Local Installation & Setup
+
+### Prerequisites
+- Node.js `>=20` (CI and Vercel use `22.x`)
+- PostgreSQL 16+ or Neon PostgreSQL database
+
+### Steps
+1. **Clone & Install:**
    ```bash
+   git clone https://github.com/yugomania/paysplit.git
+   cd paysplit
    npm install
    ```
-2. **Configure environment:**
-   Copy `.env.example` to `.env` and fill in your sandbox/database values (never commit `.env`):
+2. **Configure Environment:**
    ```bash
    cp .env.example .env
    ```
-3. **Run database migrations (Neon PostgreSQL):**
+   Fill in `DATABASE_URL` (restricted `paysplit_runtime` role), `DATABASE_MIGRATION_URL` (owner/migration role for Drizzle CLI only), generated secrets (`SESSION_SECRET`, `KYC_ENCRYPTION_KEY`, `TICK_SECRET`, `CRON_SECRET`), and sandbox provider credentials.
+3. **Apply Migrations & Create Restricted Runtime Role:**
    ```bash
    npm run db:migrate -w @paysplit/web
    ```
-4. **Run checks:**
+   Ensure `paysplit_runtime` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`) has `GRANT paysplit_app TO paysplit_runtime` and is used for `DATABASE_URL`.
+4. **Create an Administrator Account Securely:**
    ```bash
-   npm run lint
-   npm run typecheck
-   npm test
-   npm run build
+   node apps/web/scripts/bootstrap-admin.mjs
    ```
-5. **Start local dev server:**
+   Follow the interactive hidden terminal prompt to set the admin email and password.
+5. **Start Development Server & Verify:**
    ```bash
    npm run dev
    ```
-   Health check: `GET http://localhost:3000/api/health`
+   Health endpoint: `GET http://localhost:3000/api/health`
 
-## Documentation
-- [Architecture & Durable Jobs](docs/ARCHITECTURE.md)
-- [Security & Threat Model](SECURITY.md)
-- [Tool Choices & Trade-offs](TOOL_CHOICES.md)
-- [Requirements Traceability Matrix](docs/REQUIREMENTS_TRACEABILITY.md)
+---
+
+## Environment Variables
+
+| Variable | Purpose | Required | Applicability | Sensitive |
+|---|---|---|---|---|
+| `APP_ENV` | `local`, `assessment`, or `production` | Yes (Vercel) | Runtime | No |
+| `SANDBOX_SIMULATION_ENABLED` | `true` to enable assessment simulators | Assessment only | Assessment | No |
+| `NEXT_PUBLIC_APP_URL` | Canonical trusted HTTPS origin | Recommended | Runtime/Build | No |
+| `DATABASE_URL` | Restricted `paysplit_runtime` PostgreSQL URL | Yes | Runtime | Yes |
+| `DATABASE_MIGRATION_URL` | Owner URL for Drizzle migrations only | Migrations/CI | Local/CI only | Yes |
+| `SESSION_SECRET` | Session & preview signing secret (32+ chars) | Yes | Runtime | Yes |
+| `KYC_ENCRYPTION_KEY` | 64-hex AES-256-GCM key for `kyc_secrets` & outbox | Yes | Runtime | Yes |
+| `TICK_SECRET` | Bearer token for GitHub Actions `/api/internal/tick` | Yes | Runtime/Actions | Yes |
+| `CRON_SECRET` | Bearer token for Vercel Cron `/api/internal/tick` | Optional | Vercel | Yes |
+| `PAYMENT_PROVIDER` | `hepaid` (default) or `paystack` | Yes | Runtime | No |
+| `HEPAID_BASE_URL` | HePaid API base URL | Yes | Runtime | No |
+| `HEPAID_SECRET_KEY` | HePaid sandbox key (`hp_test_sk_...`) | Yes | Runtime | Yes |
+| `HEPAID_WEBHOOK_SECRET` | HePaid webhook HMAC secret | When registered | Runtime | Yes |
+| `PAYSTACK_BASE_URL` | `https://api.paystack.co` | Yes | Runtime | No |
+| `PAYSTACK_PUBLIC_KEY` | Paystack Test Mode public key (`pk_test_...`) | Simulation | Runtime | No |
+| `PAYSTACK_SECRET_KEY` | Paystack Test Mode secret key (`sk_test_...`) | Simulation | Runtime | Yes |
+| `PAYSTACK_WEBHOOK_SECRET` | Paystack webhook signing secret | Webhooks | Runtime | Yes |
+| `PAYSTACK_WEBHOOK_URL` | Public Paystack webhook callback URL | Post-deploy | Metadata | No |
+| `KYC_PROVIDER_MODE` | `dojah` or `demo` | Yes | Runtime | No |
+| `DOJAH_BASE_URL` | `https://sandbox.dojah.io` | When `dojah` | Runtime | No |
+| `DOJAH_APP_ID` | Dojah sandbox App ID | When `dojah` | Runtime | Yes |
+| `DOJAH_SECRET_KEY` | Dojah sandbox secret key | When `dojah` | Runtime | Yes |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` | ZeptoMail SMTP delivery | Email delivery | Runtime | `SMTP_PASSWORD` |
+
+---
+
+## Sandbox Testing Guide
+
+### Dojah Sandbox KYC
+- **Mode:** `KYC_PROVIDER_MODE=dojah` (`https://sandbox.dojah.io`)
+- Use official Dojah sandbox test BVN/NIN identities (e.g., `22222222222` / `70123456789`). Never enter real government IDs or personal biometric expectations—Dojah sandbox returns simulated liveness responses and does not perform live ID-photo face matching.
+
+### Synthetic Beneficiary Fixtures (Assessment Simulator)
+Use these test accounts on `/beneficiaries`:
+
+| Bank (Code) | Account Number | Expected Outcome |
+|---|---|---|
+| Zenith Bank (`057`) | `1000000001` | Successful |
+| GTBank (`058`) | `1000000002` | Successful |
+| Access Bank (`044`) | `1000000003` | Successful |
+| First Bank (`011`) | `1000000004` | Pending (admin simulatable) |
+| UBA (`033`) | `1000000005` | Failed (immediate refund) |
+| Sterling Bank (`232`) | `1000000006` | Reversible success |
+
+### Paystack Test Checkout Salary Simulation
+1. Sign in as an administrator at `/admin/login` and open `/admin/payin`.
+2. Under **Paystack Sandbox Salary Simulation**, select a KYC-approved customer with an active salary account and enter an amount (e.g. `100000`).
+3. Complete the Paystack Test Mode checkout using Paystack's official test card/success option. Paystack delivers a signed `charge.success` webhook to `/api/webhooks/paystack`, which verifies the transaction with Paystack and triggers the split engine.
+
+---
+
+## Deployment Guide (Vercel Hobby)
+- **Root Directory:** `apps/web`
+- **Framework Preset:** `Next.js`
+- **Node.js Version:** `22.x`
+- Configure `APP_ENV=assessment`, `SANDBOX_SIMULATION_ENABLED=true`, restricted `DATABASE_URL`, `NEXT_PUBLIC_APP_URL=https://paysplit-gamma.vercel.app`, and provider test keys in Vercel Environment Variables (never deploy `DATABASE_MIGRATION_URL`).
+- Register `https://paysplit-gamma.vercel.app/api/webhooks/paystack` in Paystack Test Mode Dashboard (and `/api/webhooks/hepaid` in HePaid Console when available).
+- `apps/web/vercel.json` runs `/api/internal/tick` daily (`0 2 * * *` via `CRON_SECRET`), and `.github/workflows/tick.yml` runs every 15 minutes when `PAYSPLIT_APP_URL` and `TICK_SECRET` GitHub Actions secrets are configured.
+
+---
+
+## Security, Testing & API Documentation
+
+- **Security:** Argon2id password hashing, SHA-256 opaque session cookies, Origin/Referer CSRF checks, Neon RLS (`paysplit_runtime`), deferred ledger balance triggers, AES-256-GCM encryption + post-delivery redaction for sensitive outbox tokens, and `GET /api/me/export` reauthentication. PaySplit is a capstone sandbox application and is not production-certified or independently penetration-tested.
+- **Tests:**
+  - `npm run lint` — ESLint
+  - `npm run typecheck` — TypeScript (`@paysplit/core` + `@paysplit/web`)
+  - `npm test` — Vitest (`@paysplit/core` unit/property tests + `@paysplit/web` sequential integration tests against restricted runtime role)
+  - `npm run build` — Production Next.js build
+- **API Specification:** [docs/openapi.yaml](docs/openapi.yaml)
+- **Supporting Docs:** [SECURITY.md](SECURITY.md), [TOOL_CHOICES.md](TOOL_CHOICES.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/REQUIREMENTS_TRACEABILITY.md](docs/REQUIREMENTS_TRACEABILITY.md), [docs/FINAL_PRD_COMPLIANCE_MATRIX.md](docs/FINAL_PRD_COMPLIANCE_MATRIX.md), [docs/PROMPT_09C_REMEDIATION_REPORT.md](docs/PROMPT_09C_REMEDIATION_REPORT.md)
+
+---
+
+## Known Limitations
+- **Sandbox-Only Operation:** No real-money settlement occurs.
+- **Dojah Biometric Scope:** Dojah sandbox performs simulated liveness checks without live ID-photo facial matching.
+- **External Beneficiary Settlement:** HePaid sandbox `/v1/banks/resolve` returns `422 invalid_recipient` and Paystack test transfers require OTP with `0` test balance; external Beneficiary payouts use the isolated Assessment Simulator.
+- **HePaid Webhook:** `HEPAID_WEBHOOK_SECRET` registration awaits HePaid Console access; synchronous Admin Sandbox Pay-In operates independently.

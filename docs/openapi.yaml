@@ -1,0 +1,671 @@
+openapi: 3.1.0
+info:
+  title: PaySplit API
+  version: 1.2.0
+  description: >
+    Automated salary-partitioning and disbursement API for Nigeria (NGN).
+    All monetary values are represented as integer minor units (kobo, 1 NGN = 100 kobo) serialized as strings in JSON.
+    Percentage split rules are stored as integer basis points (100 bps = 1.00%).
+    This deployment operates in sandbox assessment mode only; no real-money settlement occurs.
+servers:
+  - url: https://paysplit-gamma.vercel.app
+    description: Hosted Assessment Sandbox (Vercel)
+  - url: http://localhost:3000
+    description: Local Development Server
+tags:
+  - name: Auth
+  - name: Account & Export
+  - name: KYC
+  - name: Salary Account
+  - name: Wallets
+  - name: Beneficiaries & Banks
+  - name: Split Rules & Executions
+  - name: Dashboard, Transactions & Statements
+  - name: Notifications
+  - name: Admin
+  - name: Webhooks
+  - name: Internal Scheduler
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: paysplit_session
+      description: HttpOnly SHA-256 hashed opaque session cookie. State-changing requests require matching Origin/Referer.
+    tickBearer:
+      type: http
+      scheme: bearer
+      description: Matches TICK_SECRET or CRON_SECRET for scheduled background processing.
+    paystackSignature:
+      type: apiKey
+      in: header
+      name: x-paystack-signature
+      description: Paystack raw-body HMAC signature.
+    hepaidSignature:
+      type: apiKey
+      in: header
+      name: hepaid-signature
+      description: HePaid raw-body HMAC-SHA256 signature (t=...,v1=...).
+  schemas:
+    ApiError:
+      type: object
+      required: [success, data, error]
+      properties:
+        success:
+          type: boolean
+          const: false
+        data:
+          type: 'null'
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: validation_failed
+            message:
+              type: string
+              example: Invalid request parameters.
+    ApiSuccess:
+      type: object
+      required: [success, data, error]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+        error:
+          type: 'null'
+paths:
+  /api/health:
+    get:
+      tags: [Internal Scheduler]
+      summary: Service health check
+      responses:
+        '200':
+          description: Service healthy
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register customer account and queue verification email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [firstName, lastName, email, password, confirmPassword]
+              properties:
+                firstName: { type: string, example: Ada }
+                lastName: { type: string, example: Okafor }
+                email: { type: string, format: email, example: ada@example.com }
+                password: { type: string, minLength: 8 }
+                confirmPassword: { type: string, minLength: 8 }
+      responses:
+        '201': { description: Generic registration acknowledgement }
+        '400': { description: Validation error }
+        '429': { description: Rate limited }
+  /api/auth/verify-email:
+    post:
+      tags: [Auth]
+      summary: Verify customer email using single-use token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        '200': { description: Email verified }
+        '400': { description: Invalid or expired token }
+  /api/auth/resend-verification:
+    post:
+      tags: [Auth]
+      summary: Resend verification email (rate-limited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '200': { description: Generic response }
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate customer or administrator and issue session cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200': { description: Authenticated; sets paysplit_session cookie }
+        '401': { description: Invalid credentials }
+        '403': { description: Email not verified }
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke current session and clear cookie
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Signed out }
+  /api/auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request password reset email (role-aware reset link)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '200': { description: Generic acknowledgement }
+  /api/auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Reset password with single-use token and revoke all prior sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password, confirmPassword]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 8 }
+                confirmPassword: { type: string, minLength: 8 }
+      responses:
+        '200': { description: Password updated }
+        '400': { description: Invalid or expired token }
+  /api/me:
+    get:
+      tags: [Account & Export]
+      summary: Get authenticated user profile and sandbox assessment status
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Authenticated user profile }
+        '401': { description: Unauthorized }
+  /api/me/profile:
+    patch:
+      tags: [Account & Export]
+      summary: Update profile name, Nigeria jurisdiction, and phone number
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Profile updated }
+  /api/me/password:
+    post:
+      tags: [Account & Export]
+      summary: Change password (requires current password reauthentication)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Password changed and other sessions revoked }
+  /api/me/notifications:
+    get:
+      tags: [Notifications]
+      summary: Get customer notification channel preferences
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Notification preferences }
+    patch:
+      tags: [Notifications]
+      summary: Update optional notification channel preferences
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Preferences saved }
+  /api/me/export:
+    get:
+      tags: [Account & Export]
+      summary: Download personal account and transaction data export (JSON)
+      description: Requires current password in the x-reauth-password header. Excludes secrets, raw BVN/NIN, and password hashes.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - in: header
+          name: x-reauth-password
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Downloadable JSON export
+          content:
+            application/json:
+              schema: { type: object }
+        '401': { description: Missing or invalid reauthentication password }
+        '429': { description: Rate limited }
+  /api/kyc/status:
+    get:
+      tags: [KYC]
+      summary: Get normalized KYC status and masked identifier
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: KYC status }
+  /api/kyc/identity:
+    post:
+      tags: [KYC]
+      summary: Submit sandbox BVN or NIN for lookup
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Identity verification progressed }
+  /api/kyc/liveness:
+    post:
+      tags: [KYC]
+      summary: Submit selfie frame for sandbox liveness check (never persisted)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Liveness result }
+  /api/salary-account:
+    get:
+      tags: [Salary Account]
+      summary: Retrieve dedicated salary collection account and balances
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Salary account details or null }
+    post:
+      tags: [Salary Account]
+      summary: Provision dedicated virtual collection account (KYC required)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '201': { description: Provisioned }
+        '403': { description: KYC not approved }
+  /api/salary-account/schedule:
+    patch:
+      tags: [Salary Account]
+      summary: Update expected monthly salary day (1-31)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Schedule updated }
+  /api/wallets:
+    get:
+      tags: [Wallets]
+      summary: List customer savings wallets and balances
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Wallet list }
+    post:
+      tags: [Wallets]
+      summary: Create a savings wallet (and optional split rule)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '201': { description: Wallet created }
+  /api/wallets/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Wallets]
+      summary: Get wallet details, target progress, linked rule, and ledger entries
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Wallet detail }
+    patch:
+      tags: [Wallets]
+      summary: Update wallet name, category, target, or description
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Wallet updated }
+    delete:
+      tags: [Wallets]
+      summary: Archive/delete wallet when balance is zero
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Wallet deleted }
+  /api/wallets/{id}/move-to-salary:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Wallets]
+      summary: Move funds internally from wallet back to salary account
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Internal ledger move recorded }
+  /api/banks:
+    get:
+      tags: [Beneficiaries & Banks]
+      summary: List Nigerian banks via payment provider
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Bank list }
+  /api/banks/resolve:
+    get:
+      tags: [Beneficiaries & Banks]
+      summary: Resolve bank account name (provider or assessment fixture)
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { in: query, name: bankCode, required: true, schema: { type: string, example: '058' } }
+        - { in: query, name: accountNumber, required: true, schema: { type: string, example: '1000000002' } }
+      responses:
+        '200': { description: Resolved account name }
+        '422': { description: Invalid recipient account }
+  /api/beneficiaries:
+    get:
+      tags: [Beneficiaries & Banks]
+      summary: List saved beneficiaries (masked account numbers)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Beneficiary list }
+    post:
+      tags: [Beneficiaries & Banks]
+      summary: Create beneficiary (and optional split rule)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '201': { description: Beneficiary created }
+  /api/beneficiaries/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Beneficiaries & Banks]
+      summary: Get beneficiary detail and transfer history
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Beneficiary detail }
+    patch:
+      tags: [Beneficiaries & Banks]
+      summary: Update beneficiary (revalidates bank account if changed)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Beneficiary updated }
+    delete:
+      tags: [Beneficiaries & Banks]
+      summary: Soft-delete beneficiary while preserving historical transfers
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Beneficiary deleted }
+  /api/rules:
+    get:
+      tags: [Split Rules & Executions]
+      summary: List split rules (supports status and destinationType filters)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Rules list }
+    post:
+      tags: [Split Rules & Executions]
+      summary: Create split rule (max one active/paused/draft rule per destination)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '201': { description: Rule created }
+  /api/rules/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Split Rules & Executions]
+      summary: Get split rule detail and execution history
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Rule detail }
+    patch:
+      tags: [Split Rules & Executions]
+      summary: Update, pause, or resume split rule
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Rule updated }
+    delete:
+      tags: [Split Rules & Executions]
+      summary: Soft-delete split rule while preserving historical execution snapshots
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Rule deleted }
+  /api/rules/{id}/activate:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Split Rules & Executions]
+      summary: Explicitly confirm and activate a draft split rule (KYC required)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Rule activated }
+  /api/splits/run-now/preview:
+    post:
+      tags: [Split Rules & Executions]
+      summary: Generate signed preview and token for manual Run Split Now
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Planned allocations, remaining balance, and previewToken }
+  /api/splits/run-now:
+    post:
+      tags: [Split Rules & Executions]
+      summary: Execute manual salary split (requires confirmed=true and idempotencyKey)
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmed, idempotencyKey]
+              properties:
+                confirmed: { type: boolean, const: true }
+                idempotencyKey: { type: string, minLength: 8 }
+                previewToken: { type: string }
+      responses:
+        '200': { description: Execution summary }
+        '409': { description: Stale or expired preview }
+  /api/splits:
+    get:
+      tags: [Split Rules & Executions]
+      summary: List split execution history
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Split executions }
+  /api/splits/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Split Rules & Executions]
+      summary: Get split execution breakdown and item outcomes
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Split execution detail }
+  /api/dashboard:
+    get:
+      tags: [Dashboard, Transactions & Statements]
+      summary: Get customer dashboard balances, metrics, schedule, and recent activity
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Dashboard data }
+  /api/transactions:
+    get:
+      tags: [Dashboard, Transactions & Statements]
+      summary: Paginated, filterable transaction history
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Transaction list }
+  /api/transactions/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Dashboard, Transactions & Statements]
+      summary: Get single transaction detail
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Transaction detail }
+  /api/transactions/{id}/receipt:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Dashboard, Transactions & Statements]
+      summary: Download PDF receipt for eligible SUCCEEDED transaction
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: PDF receipt
+          content:
+            application/pdf: {}
+        '409': { description: Receipt unavailable for non-SUCCEEDED transaction }
+  /api/statements:
+    get:
+      tags: [Dashboard, Transactions & Statements]
+      summary: Generate reconciled account statement (json, csv, or pdf)
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - { in: query, name: format, schema: { type: string, enum: [json, csv, pdf], default: json } }
+        - { in: query, name: from, schema: { type: string, format: date-time } }
+        - { in: query, name: to, schema: { type: string, format: date-time } }
+      responses:
+        '200': { description: Statement payload or downloadable CSV/PDF }
+  /api/notifications:
+    get:
+      tags: [Notifications]
+      summary: List in-app notifications
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Notifications }
+    patch:
+      tags: [Notifications]
+      summary: Mark notification(s) as read
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Updated }
+  /api/admin/overview:
+    get:
+      tags: [Admin]
+      summary: Platform totals and latest reconciliation summary (ADMIN only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Admin overview }
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      summary: Search and filter customers with pay-in eligibility (ADMIN only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Paginated customer list }
+  /api/admin/users/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Admin]
+      summary: Inspect masked customer profile, KYC, salary account, wallets, rules, and executions (ADMIN only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Customer detail }
+  /api/admin/transactions:
+    get:
+      tags: [Admin]
+      summary: Search platform salary transactions (ADMIN only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Paginated salary transactions }
+  /api/admin/transactions/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Admin]
+      summary: Inspect salary transaction, execution items, and transfer references (ADMIN only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Transaction detail }
+  /api/admin/payin:
+    get:
+      tags: [Admin]
+      summary: List pay-in eligible customers, active rules, and historical admin pay-in runs (ADMIN only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Pay-in console data }
+    post:
+      tags: [Admin]
+      summary: Trigger HePaid sandbox salary pay-in and automatic split (ADMIN only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Salary pay-in and split result }
+  /api/admin/salary-simulation:
+    get:
+      tags: [Admin]
+      summary: List Paystack sandbox salary simulations (ADMIN + assessment mode only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Simulation list }
+    post:
+      tags: [Admin]
+      summary: Initialize Paystack Test Mode checkout linked to persisted salary simulation instruction (ADMIN + assessment mode only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '201': { description: Checkout authorization URL }
+  /api/admin/transfers/{id}/simulate:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string }
+    post:
+      tags: [Admin]
+      summary: Simulate PENDING/SUCCEEDED/FAILED/REVERSED outcome for assessment transfer (ADMIN + assessment mode only)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Outcome applied }
+  /api/webhooks/paystack:
+    post:
+      tags: [Webhooks]
+      summary: Signed Paystack webhook receiver (charge.success, transfer.*, dedicatedaccount.*)
+      security: [{ paystackSignature: [] }]
+      responses:
+        '200': { description: Event processed or deduplicated }
+        '401': { description: Invalid signature }
+  /api/webhooks/hepaid:
+    post:
+      tags: [Webhooks]
+      summary: Signed HePaid webhook receiver (wallet.credited, transfer.*, ping)
+      security: [{ hepaidSignature: [] }]
+      responses:
+        '200': { description: Event processed or deduplicated }
+        '400': { description: Invalid signature or payload }
+  /api/internal/tick:
+    get:
+      tags: [Internal Scheduler]
+      summary: Run scheduled recovery, email outbox drain, reconciliation, reminders, monthly summaries, and cleanup
+      security: [{ tickBearer: [] }]
+      responses:
+        '200': { description: Tick summary }
+        '401': { description: Unauthorized }
+    post:
+      tags: [Internal Scheduler]
+      summary: Run scheduled tick (GitHub Actions / external scheduler)
+      security: [{ tickBearer: [] }]
+      responses:
+        '200': { description: Tick summary }
+        '401': { description: Unauthorized }
