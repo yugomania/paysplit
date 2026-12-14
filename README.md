@@ -4,6 +4,8 @@ PaySplit is an automated salary-partitioning and disbursement web application bu
 
 ---
 
+**Judges and reviewers** · [Start the evaluator testing guide](#evaluator-testing-guide) · [Test bank accounts](#test-bank-accounts) · [Check the results](#check-the-results)
+
 ## Live Application (Assessment Sandbox)
 
 - **Customer Application:** [https://paysplit-gamma.vercel.app](https://paysplit-gamma.vercel.app)
@@ -83,7 +85,7 @@ flowchart LR
 | Remaining Salary | Unallocated balance | ₦25,000 |
 | **Total** | | **₦100,000** |
 
-> *Note:* In sandbox assessment mode, the two external Beneficiary outcomes use the isolated Assessment Beneficiary Simulator unless genuine provider settlement is enabled by the provider.
+> *Note:* In sandbox assessment mode, the two external Beneficiary outcomes use the isolated Assessment Beneficiary Simulator for the GTBank and Access Bank example below.
 
 ---
 
@@ -153,40 +155,82 @@ flowchart LR
 
 ---
 
-## Sandbox Testing Guide
+## Evaluator testing guide
 
-### Dojah Sandbox KYC
-- **Mode:** `KYC_PROVIDER_MODE=dojah` (`https://sandbox.dojah.io`)
-- Use official Dojah sandbox test BVN/NIN identities (e.g., `22222222222` / `70123456789`). Never enter real government IDs or personal biometric expectations—Dojah sandbox returns simulated liveness responses and does not perform live ID-photo face matching.
+[Open PaySplit](https://paysplit-gamma.vercel.app) in a browser. No local installation or personal API keys are needed. Look for the assessment banner after signing in. Use test data only. Never send real money to the displayed account numbers.
 
-### Optional Paystack test payout for a Zenith beneficiary
+**Goal:** Follow a ₦100,000 test salary from checkout to two wallets, two simulated beneficiaries and a ₦25,000 salary remainder. The optional Zenith exercise checks a separate Paystack test transfer.
 
-1. Use a dedicated assessment customer with an active salary account. On `/beneficiaries`, select Zenith Bank (057), enter Paystack's [test account](https://paystack.com/docs/payments/test-payments/) `1000000001` and save. The saved fixture name is simulated. PaySplit resolves the recipient again with Paystack before sending.
-2. Activate a single fixed beneficiary rule for that account. Pause other rules for a clear test. Check the Paystack Test Mode balance separately. Salary checkout does not establish that payout funds are available.
-3. On `/admin/payin`, select the customer, enter a test salary covering the rule and tick **Use Paystack Test Mode** before initializing checkout. The option is off by default. Only matching rules in this automatic split use this route. Manual splits and other fixtures retain their existing behavior.
-4. Complete the test checkout. Open the payout link on the salary row and select **Check Paystack test status**. If prompted, use the test OTP in the admin form only. Refresh the existing reference to check an uncertain result. Do not start another checkout to retry it.
-5. Confirm the same `pszen_` reference, amount and outcome in Paystack Test Mode and PaySplit. A completed salary checkout alone proves no beneficiary settlement. The simulator cannot override a provider result. Verified failures release the hold. Ambiguous results stay in flight for verification.
+### Access for judges
 
-Requires assessment simulation enabled, Paystack test keys, the official Paystack API origin and signed webhook delivery. This path uses Paystack's [transfer API](https://paystack.com/docs/api/transfer/). Automated tests isolate provider calls. A successful provider payout still needs independent sandbox confirmation.
-
-### Synthetic Beneficiary Fixtures (Assessment Simulator)
-Use these test accounts on `/beneficiaries`:
-
-| Bank (Code) | Account Number | Expected Outcome |
+| Access | How to start | What you can test |
 |---|---|---|
-| Zenith Bank (`057`) | `1000000001` | Simulated success by default, Paystack result when explicitly selected above |
-| GTBank (`058`) | `1000000002` | Successful |
-| Access Bank (`044`) | `1000000003` | Successful |
-| First Bank (`011`) | `1000000004` | Pending (admin simulatable) |
-| UBA (`033`) | `1000000005` | Failed (immediate refund) |
-| Sterling Bank (`232`) | `1000000006` | Reversible success |
+| Customer | [Register](https://paysplit-gamma.vercel.app/register) with an inbox you control or [sign in](https://paysplit-gamma.vercel.app/login) with a dedicated assessment account supplied privately | Your own profile, KYC, salary account, wallets, beneficiaries, rules, transactions and statements |
+| Administrator | Open [Admin sign-in](https://paysplit-gamma.vercel.app/admin/login) in a separate browser profile or private window | Start and verify salary checkouts, inspect users and transactions, and review supported test transfers |
 
-### Paystack Test Checkout Salary Simulation
-1. Sign in as an administrator at `/admin/login` and open `/admin/payin`.
-2. Under **Paystack Sandbox Salary Simulation**, select a KYC-approved customer with an active salary account and enter an amount (e.g. `100000`).
-3. Complete the Paystack Test Mode checkout using Paystack's official test card/success option. Paystack delivers a signed `charge.success` webhook to `/api/webhooks/paystack`, which verifies the transaction with Paystack and triggers the split engine.
-4. If a successful Paystack test transaction remains pending, match its reference to the existing salary row. Choose **Verify Paystack payment** and review the customer and amount before confirming. This can credit the salary ledger and execute currently active rules, including opted-in test transfers. It never creates another checkout. **Refresh Status** only reloads the records.
-5. If verification reports a mismatch, check the original reference and webhook response in Paystack Test Mode. Do not create a second checkout. Completing a PaySplit test salary records an internal ledger credit and does not fund a HePaid wallet.
+There is no separate read-only judge role. Customer registration cannot grant admin access. If you have customer access only, ask the project owner to run the pay-in for your test account while you watch the customer dashboard. You only need to identify the test customer. Keep passwords, email links, OTPs and keys private. Administrators should use only the agreed assessment accounts.
+
+### Prepare the customer
+
+1. **Sign up.** Use a unique password with at least eight characters, an uppercase letter, a lowercase letter and a digit. Open the latest verification email within 30 minutes. If it expires, request another. [Customer password reset](https://paysplit-gamma.vercel.app/forgot-password) links expire after 15 minutes.
+2. **Complete [Profile](https://paysplit-gamma.vercel.app/onboarding/profile).** Select Nigeria and enter the sandbox phone example `08012345678`.
+3. **Open [Identity verification](https://paysplit-gamma.vercel.app/onboarding/kyc).** Choose **one** Dojah sandbox identity, BVN `22222222222` or NIN `70123456789`, then select **Verify Identity**. Never use a real BVN or NIN.
+4. **Complete the sandbox liveness step.** Use **Upload Selfie Image** with an approved test image or use **Open Camera** with consent. **Complete Liveness Check** sends the image to Dojah's sandbox. This tests the integration only. It does not establish a production face-to-ID match. If you prefer not to submit an image, request a pre-verified test customer from the project owner.
+5. **Open [Salary Account](https://paysplit-gamma.vercel.app/salary-account).** After approval, select **Create Salary Account** once if needed. Wait for **ACTIVE**. This is the customer's incoming collection account. The accounts below are outgoing recipients. Setting an expected payday does not trigger a split.
+
+### Test bank accounts
+
+On [Beneficiaries](https://paysplit-gamma.vercel.app/beneficiaries), enter a label, choose the bank, enter the ten-digit number, select **Verify**, review the name and select **Save Beneficiary**. For the first walkthrough, save only GTBank and Access Bank.
+
+| Bank | Code | Account number | Expected assessment result |
+|---|---|---|---|
+| Guaranty Trust Bank (GTBank) | `058` | `1000000002` | Beneficiary A · simulated success |
+| Access Bank | `044` | `1000000003` | Beneficiary B · simulated success |
+| Zenith Bank | `057` | `1000000001` | Simulated success by default. [Opt in to Paystack verification](#optional-paystack-zenith-transfer) for a provider result |
+| First Bank of Nigeria | `011` | `1000000004` | Simulated pending transfer. Funds remain in flight |
+| United Bank for Africa (UBA) | `033` | `1000000005` | Simulated failure. The hold returns to salary |
+| Sterling Bank | `232` | `1000000006` | Simulated success eligible for a later simulated reversal |
+
+The sandbox simulator supplies these outcomes. Only the Zenith number is used here for an official Paystack test payout. The hosted build hides the manual simulator outcome buttons. A Sterling reversal is not automatic.
+
+### Run the ₦100,000 assessment
+
+1. On [Wallets](https://paysplit-gamma.vercel.app/wallets), create Rent and Savings. On [Split Rules](https://paysplit-gamma.vercel.app/rules), create and **Activate** the four rules below. Use a fresh test customer or pause unrelated rules. Record starting balances.
+
+   | Priority | Destination | Rule input | Expected distribution |
+   |---|---|---|---:|
+   | 1 | Rent wallet | Percentage 30 | ₦30,000 |
+   | 2 | Savings wallet | Percentage 20 | ₦20,000 |
+   | 3 | Beneficiary A (GTBank) | Percentage 15 | ₦15,000 |
+   | 4 | Beneficiary B (Access) | Fixed 10000 | ₦10,000 |
+
+2. In the administrator window, open [Admin Pay-In](https://paysplit-gamma.vercel.app/admin/payin). Under **Sandbox Salary Simulation (Paystack Test Checkout)** select the exact customer email, enter `100000` and leave the Zenith checkbox **off**. Select **Initialize Sandbox Salary Simulation** once. Save the reference beginning with `ps_salsim_`.
+3. Select **Open Paystack Test Checkout**. Confirm Test Mode, choose **Card** and use **Success** if offered. For manual entry use Paystack's [published test card](https://paystack.com/docs/payments/test-payments/) `4084 0840 8408 4081`, expiry `12/27`, CVV `408`. Use the linked documentation if the example expires. Never use a personal card.
+4. Return to Admin Pay-In and choose **Refresh Status**. Find the same reference under **Recent Sandbox Salary Simulations**. If it remains **PENDING**, follow the recovery steps below. A completed checkout credits the PaySplit test ledger. It does not fund the HePaid wallet or establish that a beneficiary was paid.
+
+**Alternative HePaid test:** For a separate run, the administrator can use **Initiate Sandbox Salary Pay-In** and **Submit Sandbox Pay-In**. This creates a separate salary event. Never use it to retry a pending Paystack checkout.
+
+### Check the results
+
+- Refresh the customer [Dashboard](https://paysplit-gamma.vercel.app/dashboard). With these four active rules, the expected changes are **+₦25,000 available salary**, **+₦50,000 in wallets**, **₦25,000 in simulated payouts** and **₦0 newly in flight**. Each percentage uses the original salary.
+- Open [Split history](https://paysplit-gamma.vercel.app/splits) and compare the four amounts. On [Transactions](https://paysplit-gamma.vercel.app/transactions), confirm a single salary credit and open a successful transaction to download its receipt. Export [Statements](https://paysplit-gamma.vercel.app/statements) for the test period as CSV or PDF.
+- Optional customer check after recording the results: move ₦1,000 from Savings back to Salary. Savings should fall by ₦1,000 and salary should rise by ₦1,000 without a new salary credit.
+- With **no active rules**, the full ₦100,000 should remain in salary. Do not press **Run Split Now** to verify an automatic split.
+
+### Recover a pending salary checkout
+
+**Refresh Status** rereads PaySplit's saved status. If Paystack Test Mode shows a successful charge but PaySplit still shows **PENDING**, match the reference, customer and amount. Select **Verify Paystack payment** on that row. Review the confirmation carefully. Verification can credit the customer and run the currently active rules. It reuses the original payment reference.
+
+If verification fails or reports a mismatch, stop and share the reference and error privately with the project owner. Do not start a second checkout, create another account or share a webhook payload. A pending salary account, a pending checkout and a pending beneficiary transfer are different states.
+
+### Optional Paystack Zenith transfer
+
+1. Use a separate assessment customer or pause the previous rules. Save Zenith Bank `057` / `1000000001` and activate one fixed ₦5,000 beneficiary rule. The saved account name can be simulated. PaySplit resolves the account with Paystack again before dispatch.
+2. For a **new** Paystack salary checkout of ₦100,000, enable **Use Paystack Test Mode** for the Zenith rule before initialization. This option applies only to the matching automatic split. Other fixtures retain their simulator behavior.
+3. On the completed salary row, follow **Check Paystack test payout or approve OTP**, then **Check Paystack test status**. Only the authorized business administrator should complete an OTP challenge in the app. Never send an OTP to another person.
+4. Compare the `pszen_` reference, amount and status in [Admin Transactions](https://paysplit-gamma.vercel.app/admin/transactions) and Paystack Test Mode. Only a verified transfer success demonstrates a provider-backed test payout. A balance restriction, pending OTP or failed transfer is a separate outcome. Do not repeat the salary checkout to retry a payout.
+
+[Paystack transfer testing](https://paystack.com/docs/v2/disbursements/get-started) · [Paystack payment verification](https://paystack.com/docs/payments/verify-payments/) · [Tool choices](TOOL_CHOICES.md)
 
 ---
 
