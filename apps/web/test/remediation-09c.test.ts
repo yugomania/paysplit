@@ -24,6 +24,7 @@ vi.mock('next/headers', () => ({
 
 import { eq } from 'drizzle-orm';
 import {
+  beneficiaries,
   db,
   emailOutbox,
   goalWallets,
@@ -31,8 +32,10 @@ import {
   paystackSalarySimulations,
   salaryAccounts,
   salaryCredits,
+  splitExecutionItems,
   splitExecutions,
   splitRules,
+  transfers,
   users,
   withAdminTx,
 } from '../src/server/db';
@@ -408,39 +411,176 @@ describe.skipIf(!HAS_DB)('Prompt 09C: Paystack Prod-Assessment, Recovery, Run-No
   it('Phase G & H & I: encrypts/redacts sensitive outbox emails, queues monthly summary, and exports personal data safely', async () => {
     process.env.SMTP_USER = 'test_smtp';
     process.env.SMTP_PASSWORD = 'test_pass';
-    let sentText = '';
-    const spy = vi.spyOn(emailProvider, 'send').mockImplementation(async (msg) => {
-      sentText = msg.text;
-    });
+    const spy = vi.spyOn(emailProvider, 'send').mockResolvedValue(undefined);
 
     const dedupe = `sens_09c_${runId}`;
-    await enqueueEmail({
-      dedupeKey: dedupe,
-      toEmail: custEmail,
-      template: 'VERIFY_EMAIL',
-      subject: 'Verify 09C',
-      html: '<p>https://paysplit-gamma.vercel.app/verify-email?token=SECRET_TOK</p>',
-      text: 'https://paysplit-gamma.vercel.app/verify-email?token=SECRET_TOK',
+    try {
+      await enqueueEmail({
+        dedupeKey: dedupe,
+        toEmail: custEmail,
+        template: 'VERIFY_EMAIL',
+        subject: 'Verify 09C',
+        html: '<p>https://paysplit-gamma.vercel.app/verify-email?token=SECRET_TOK</p>',
+        text: 'https://paysplit-gamma.vercel.app/verify-email?token=SECRET_TOK',
+      });
+
+      const [beforeSend] = await withAdminTx((tx) =>
+        tx.select().from(emailOutbox).where(eq(emailOutbox.dedupeKey, dedupe)).limit(1),
+      );
+      expect((beforeSend!.payload as { encrypted?: boolean }).encrypted).toBe(true);
+
+      await drainEmailOutbox(10);
+
+      const matchingCalls = spy.mock.calls.filter(
+        ([msg]) => msg.to === custEmail && msg.subject === 'Verify 09C',
+      );
+      expect(matchingCalls).toHaveLength(1);
+      expect(matchingCalls[0]![0].text).toContain('SECRET_TOK');
+
+      const [afterSend] = await withAdminTx((tx) =>
+        tx.select().from(emailOutbox).where(eq(emailOutbox.dedupeKey, dedupe)).limit(1),
+      );
+      expect(afterSend?.status).toBe('SENT');
+      expect((afterSend!.payload as { redacted?: boolean }).redacted).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Monthly split summary: deterministic data in isolated synthetic month (2027-01)
+    const janDate = new Date('2027-01-15T12:00:00Z');
+    const febRunDate = new Date('2027-02-15T12:00:00Z');
+    const expectedYearMonth = '2027-01';
+    const expectedDedupe = `monthly_summary:${custId}:${expectedYearMonth}`;
+
+    await withAdminTx(async (tx) => {
+      const [walletRule] = await tx
+        .select()
+        .from(splitRules)
+        .where(eq(splitRules.userId, custId))
+        .limit(1);
+      const [ben] = await tx
+        .insert(beneficiaries)
+        .values({
+          userId: custId,
+          name: 'Monthly Landlord',
+          category: 'HOUSING',
+          bankCode: '057',
+          bankName: 'Zenith Bank',
+          accountNumberEnc: 'enc_1000000001',
+          accountLast4: '0001',
+          accountName: 'Monthly Landlord',
+        })
+        .returning();
+      const [benRule] = await tx
+        .insert(splitRules)
+        .values({
+          userId: custId,
+          name: 'Landlord Fixed',
+          destinationType: 'BENEFICIARY',
+          destinationId: ben!.id,
+          method: 'FIXED',
+          value: 1_500_000n,
+          priority: 2,
+          status: 'ACTIVE',
+        })
+        .returning();
+      await tx.insert(salaryCredits).values({
+        userId: custId,
+        providerEventId: `evt_ms_${runId}`,
+        providerTxRef: `tx_ms_${runId}`,
+        amountMinor: 10_000_000n,
+        feeMinor: 0n,
+        netMinor: 10_000_000n,
+        currency: 'NGN',
+        status: 'SPLIT',
+        createdAt: janDate,
+      });
+      const [execRow] = await tx
+        .insert(splitExecutions)
+        .values({
+          userId: custId,
+          trigger: 'AUTOMATIC',
+          salaryAmountMinor: 10_000_000n,
+          totalAllocatedMinor: 4_500_000n,
+          remainingMinor: 5_500_000n,
+          idempotencyKey: `exec_ms_${runId}`,
+          status: 'SUCCESSFUL',
+          createdAt: janDate,
+        })
+        .returning();
+      const [wItem, bItem] = await tx
+        .insert(splitExecutionItems)
+        .values([
+          {
+            executionId: execRow!.id,
+            ruleId: walletRule!.id,
+            ruleNameSnapshot: 'Rent 30%',
+            destinationType: 'WALLET',
+            destinationId: walletId,
+            destinationLabelSnapshot: 'Rent 09C',
+            priority: 1,
+            requestedMinor: 3_000_000n,
+            actualMinor: 3_000_000n,
+            feeMinor: 0n,
+            availableAtEvalMinor: 10_000_000n,
+            status: 'SUCCEEDED',
+            createdAt: janDate,
+          },
+          {
+            executionId: execRow!.id,
+            ruleId: benRule!.id,
+            ruleNameSnapshot: 'Landlord Fixed',
+            destinationType: 'BENEFICIARY',
+            destinationId: ben!.id,
+            destinationLabelSnapshot: 'Monthly Landlord',
+            priority: 2,
+            requestedMinor: 1_500_000n,
+            actualMinor: 1_500_000n,
+            feeMinor: 0n,
+            availableAtEvalMinor: 7_000_000n,
+            status: 'SUCCEEDED',
+            createdAt: janDate,
+          },
+        ])
+        .returning();
+      await tx.insert(transfers).values({
+        userId: custId,
+        executionItemId: bItem!.id,
+        beneficiaryId: ben!.id,
+        reference: `tr_ms_fail_${runId}`,
+        amountMinor: 1_500_000n,
+        feeMinor: 0n,
+        currency: 'NGN',
+        status: 'FAILED',
+        failureReason: 'Simulated failure for monthly summary count',
+        createdAt: janDate,
+      });
+      void wItem;
     });
 
-    const [beforeSend] = await withAdminTx((tx) =>
-      tx.select().from(emailOutbox).where(eq(emailOutbox.dedupeKey, dedupe)).limit(1),
+    const queuedCount = await sendMonthlySplitSummaries(febRunDate);
+    expect(queuedCount).toBeGreaterThanOrEqual(1);
+
+    const summaryRows1 = await withAdminTx((tx) =>
+      tx.select().from(emailOutbox).where(eq(emailOutbox.dedupeKey, expectedDedupe)),
     );
-    expect((beforeSend!.payload as { encrypted?: boolean }).encrypted).toBe(true);
+    expect(summaryRows1).toHaveLength(1);
+    expect(summaryRows1[0]!.template).toBe('MONTHLY_SPLIT_SUMMARY');
+    expect(summaryRows1[0]!.subject).toBe(`PaySplit Monthly Split Summary — ${expectedYearMonth}`);
+    const payloadObj = summaryRows1[0]!.payload as { text?: string; html?: string };
+    expect(payloadObj.text).toContain('100,000.00');
+    expect(payloadObj.text).toContain('30,000.00');
+    expect(payloadObj.text).toContain('15,000.00');
+    expect(payloadObj.text).toContain('1/0/0');
+    expect(payloadObj.html).toContain('100,000.00');
+    expect(payloadObj.html).toContain('1 / 0 / 0');
 
-    await drainEmailOutbox(10);
-    expect(sentText).toContain('SECRET_TOK');
-
-    const [afterSend] = await withAdminTx((tx) =>
-      tx.select().from(emailOutbox).where(eq(emailOutbox.dedupeKey, dedupe)).limit(1),
+    // Duplicate prevention: re-running for the same month must not create a second outbox row
+    await sendMonthlySplitSummaries(febRunDate);
+    const summaryRows2 = await withAdminTx((tx) =>
+      tx.select().from(emailOutbox).where(eq(emailOutbox.dedupeKey, expectedDedupe)),
     );
-    expect(afterSend?.status).toBe('SENT');
-    expect((afterSend!.payload as { redacted?: boolean }).redacted).toBe(true);
-    spy.mockRestore();
-
-    // Monthly split summary
-    const queuedCount = await sendMonthlySplitSummaries(new Date());
-    expect(queuedCount).toBeGreaterThanOrEqual(0);
+    expect(summaryRows2).toHaveLength(1);
 
     // Personal Data Export (Phase I)
     mockCookieJar.clear();
