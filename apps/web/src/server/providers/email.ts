@@ -128,7 +128,9 @@ export async function drainEmailOutbox(limit = 10): Promise<{ sent: number; fail
       SELECT id, to_email AS "toEmail", template, subject, payload, attempts
       FROM email_outbox
       WHERE status = 'PENDING'
-      ORDER BY attempts ASC, created_at ASC
+      ORDER BY CASE WHEN template IN ('PASSWORD_RESET', 'VERIFY_EMAIL') THEN 0 ELSE 1 END ASC,
+               attempts ASC,
+               created_at ASC
       LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
     `);
