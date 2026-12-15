@@ -1,13 +1,85 @@
-# Tool Choices & Trade-offs
+# PaySplit — Tool Choices & Trade-offs
 
-| Layer | Choice | Free Tier / License | Rationale & Trade-offs |
-|---|---|---|---|
-| **Framework** | Next.js (App Router) + TypeScript | MIT / Vercel Hobby | Single deployment unit eliminates cross-site cookie issues, Render cold-start sleep, and extra hosting setup within a 2-day timebox. Trade-off: serverless execution limits require durable DB-backed jobs. |
-| **UI & A11y** | Tailwind CSS + Radix UI | MIT | Accessible primitives (focus management, keyboard nav, ARIA) for WCAG 2.2 AA without heavy runtime overhead. |
-| **Database** | Neon PostgreSQL + Drizzle ORM | Neon Free (1 GB, 100 CU-h/mo) | Real Postgres supporting `bigint`, partial unique indexes, deferred constraint triggers, and RLS. Scales to zero after 5 min idle (slight cold-start). |
-| **Domain Core** | `@paysplit/core` (pure TS + `fast-check` + `vitest`) | MIT | Zero vendor SDK imports (PRD Appendix B). Guarantees integer-kobo math, basis-point percentages, and deterministic split planning. |
-| **Auth** | Custom (`@node-rs/argon2` Argon2id + opaque DB sessions) | Built-in | Avoids external auth webhook sync lag with Neon, keeps admin/customer separation and transactional audit logs in one DB. |
-| **Payments** | HePaid (Test mode) | Test Sandbox | Provides per-user virtual funding accounts (`POST /v1/wallets`), Nigerian bank list/name enquiry, transfers (`sourceWallet`), and signed webhooks. |
-| **KYC (Nigeria)** | Dojah Sandbox (Prembly fallback) | Free Sandbox | Supports BVN, NIN, and selfie/liveness matching without upfront wallet funding or business compliance approval. |
-| **Email** | ZeptoMail SMTP (`nodemailer`) + DB outbox | Free Trial (10k emails) | Transactional SMTP with DB outbox for at-least-once delivery and deduplication. |
-| **CI & Security** | GitHub Actions, ESLint, Gitleaks, `npm audit`, Semgrep | Free for GitHub repos | Automated lint, typecheck, unit tests, build, secret scanning, and SAST on every push/PR. |
+**Full Stack Engineering Assessment | Ugochukwu Odagu**
+
+## Frontend and backend
+
+| Tool | Purpose and justification |
+|---|---|
+| Next.js | Provides a unified frontend and backend architecture, simplifying development and deployment. |
+| React | Enables reusable, interactive UI components. |
+| TypeScript | Improves code reliability, maintainability and type safety. |
+| Node.js | Provides the server-side runtime for application logic and integrations. |
+| Tailwind CSS | Enables consistent styling and responsive interfaces. |
+| Radix UI | Provides accessible UI primitives and keyboard navigation. |
+| Lucide React | Provides consistent and lightweight interface icons. |
+
+## Database and financial engine
+
+| Tool | Purpose and justification |
+|---|---|
+| Neon PostgreSQL | Provides persistent relational storage, transactional consistency and database-level security. |
+| Drizzle ORM | Provides type-safe database operations and version-controlled migrations. |
+| PaySplit Core | A custom, provider-independent salary splitting and financial accounting engine. |
+| BigInt | Represents monetary values in integer kobo to avoid floating-point precision errors. |
+| Double-entry ledger | Maintains auditable and balanced financial records. |
+
+## Payment and identity integrations
+
+| Tool | Purpose and justification |
+|---|---|
+| HePaid Sandbox | Default provider for dedicated virtual salary collection accounts and Nigerian banking integrations. |
+| Paystack Test Mode | Supports test salary checkout, payment verification, webhook processing and optional provider-backed test payouts. |
+| Dojah Sandbox | Supports Nigerian BVN/NIN identity verification and sandbox liveness checks. |
+| Assessment Beneficiary Simulator | Provides controlled successful, pending and failed beneficiary transfer outcomes where external provider restrictions prevent complete settlement testing. |
+
+## Email, reporting and security
+
+| Tool | Purpose and justification |
+|---|---|
+| ZeptoMail | Delivers transactional emails, including verification and password recovery messages. |
+| Nodemailer | Connects the application backend to the SMTP email service. |
+| PDFKit | Generates transaction receipts and PDF financial statements. |
+| Zod | Validates application inputs and API request data. |
+| Argon2id | Securely hashes user passwords. |
+| AES-256-GCM | Encrypts sensitive application data. |
+| HMAC | Verifies the authenticity of payment webhook signatures. |
+| PostgreSQL RLS | Enforces database-level access restrictions. |
+| Idempotency controls | Helps prevent duplicate salary credits, split executions and financial transfers. |
+
+## Testing and deployment
+
+| Tool | Purpose and justification |
+|---|---|
+| Vercel | Hosts the full-stack Next.js application using its free hosting tier. |
+| Git and GitHub | Provide version control, source code management and repository documentation. |
+| GitHub Actions | Automates testing, builds, security checks and scheduled background tasks. |
+| Vitest | Supports unit and integration testing. |
+| Fast-check | Tests financial calculations across generated input scenarios. |
+| Playwright | Supports end-to-end browser and user workflow verification. |
+| ESLint | Enforces code quality and programming standards. |
+| Gitleaks | Detects sensitive credentials accidentally introduced into the repository. |
+| npm audit | Checks application dependencies for known vulnerabilities. |
+| OpenAPI | Provides structured API documentation. |
+
+## Architectural trade-offs
+
+- **Unified architecture:** Next.js provides a single deployment unit, reducing hosting complexity and cross-origin authentication challenges.
+- **Serverless limitations:** Database-backed jobs and scheduled execution are used to support background processing.
+- **Financial accuracy:** Integer-based monetary calculations and a double-entry ledger prioritize correctness over implementation simplicity.
+- **Provider independence:** Payment and verification adapters reduce dependence on individual external service providers.
+- **Free-tier infrastructure:** Reduces project costs but introduces resource, scheduling and provider restrictions.
+- **Sandbox restrictions:** External services operate in test environments, and selected beneficiary transfer outcomes are simulated.
+
+## Known limitations
+
+- No real-money settlement occurs in the assessment environment.
+- Dojah sandbox liveness verification is not production biometric identity verification.
+- HePaid webhook registration remains pending according to the repository documentation.
+- Paystack test payouts may encounter test-balance and OTP authorization restrictions.
+- Most assessment beneficiary outcomes are simulated.
+- PaySplit is an assessment application and has not been independently certified for production financial operations.
+
+## Conclusion
+
+The selected technologies prioritize financial accuracy, security, maintainability, accessibility and cost-effective deployment while delivering the core requirements of the PaySplit assessment.
