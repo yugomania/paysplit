@@ -1,5 +1,7 @@
 # PaySplit — Figma Screen Inventory & PRD Mapping
 
+> **Final status reference (2026-12-15):** See [Final Project Status](FINAL_PROJECT_STATUS.md) for current evidence, sandbox boundaries and outstanding verification.
+
 ## 1. Figma Access Verification
 
 - **Authoritative Design URL:** `https://www.figma.com/design/goGqSzmoFajQ33FICmT7ep/PaySplit--Copy-?node-id=0-1`

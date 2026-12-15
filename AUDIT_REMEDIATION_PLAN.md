@@ -1,5 +1,7 @@
 # PaySplit — Audit Remediation Plan
 
+> **Historical milestone record:** Findings and readiness verdicts below describe the original audit date, not necessarily the submitted application. Sandbox production-build lockout and missing CI database setup were subsequently remediated; scheduled tick workflow success is recorded in the [Final Project Status](docs/FINAL_PROJECT_STATUS.md). Provider limitations and unverified hosted effects remain as noted there.
+
 **Audit Date:** 2026-12-13  
 **Policy:** Audit-first milestone — no source code or configuration has been modified during this audit. Remediation begins only after approval.
 

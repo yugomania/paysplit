@@ -1,5 +1,7 @@
 # PaySplit — UI Implementation Plan
 
+> **Final status reference (2026-12-15):** See [Final Project Status](FINAL_PROJECT_STATUS.md) for current evidence, sandbox boundaries and outstanding verification.
+
 > **Status:** Figma design system and screen inventory are verified against `goGqSzmoFajQ33FICmT7ep`, and all Milestone 3A–3C + Prompt 08B–08G customer and administrator routes are implemented and verified.
 
 ---
@@ -15,7 +17,7 @@ All Milestone 3A reporting, statement, notification, and admin inspection APIs a
 5. `GET /api/admin/overview`, `GET /api/admin/users`, `GET /api/admin/users/[id]`, `GET /api/admin/transactions`, `GET /api/admin/transactions/[id]` — **FR-30, FR-31**
 
 ### Step 2 — Design System & Shared App Shells (Milestone 3B)
-- Update [tailwind.config.ts](file:///c:/Users/PC/paysplit/apps/web/tailwind.config.ts) & [globals.css](file:///c:/Users/PC/paysplit/apps/web/src/app/globals.css) to the exact Figma tokens (`#33a7f5`, `#131927`, `#f9f9f9`, `#ffffff`, `#e2e3de`, `#589e67`, `#af4b4b`, `Inter` via `next/font/google`).
+- Update [tailwind.config.ts](../apps/web/tailwind.config.ts) & [globals.css](../apps/web/src/app/globals.css) to the exact Figma tokens (`#33a7f5`, `#131927`, `#f9f9f9`, `#ffffff`, `#e2e3de`, `#589e67`, `#af4b4b`, `Inter` via locally bundled `@fontsource/inter`).
 - Download required SVG icons/logos from `get_design_context` into `apps/web/public/assets/` (never using temporary Figma URLs at runtime).
 - Build shared primitives using Radix UI + Tailwind: `Button` (Primary/Outline/Textlink/Inactive, Large/Small), `Input`, `Select`, `Modal`, `StatusBadge`, `DataTable`, `AppShell` (desktop sidebar + mobile `390px` bottom nav), and `AdminShell` (`1440px` admin sidebar).
 

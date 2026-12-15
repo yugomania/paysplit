@@ -1,5 +1,7 @@
 # PaySplit — Technical Audit Report
 
+> **Historical milestone record:** Findings and readiness verdicts below describe the original audit date, not necessarily the submitted application. Sandbox production-build lockout and missing CI database setup were subsequently remediated; scheduled tick workflow success is recorded in the [Final Project Status](docs/FINAL_PROJECT_STATUS.md). Provider limitations and unverified hosted effects remain as noted there.
+
 **Audit Date:** 2026-12-13  
 **Audited Commit:** `9cac467` (`main`, local)  
 **Scope:** Phases A, C, D, O, Q, R (Architecture, Frontend UX, Figma & Accessibility, Performance & Reliability, Dependencies & Secrets, Documentation)

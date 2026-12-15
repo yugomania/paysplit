@@ -1,5 +1,7 @@
 # PaySplit — Final PRD & Role Compliance Matrix
 
+> **Final status reference (2026-12-15):** See [Final Project Status](FINAL_PROJECT_STATUS.md) for current evidence, sandbox boundaries and outstanding verification.
+
 **Audit & Remediation Date:** 2026-12-14  
 **Authoritative References:** PaySplit PRD v1.2, Project Scope v0.1 (§§4–6), Full Stack Engineer Role Brief  
 **Allowed Statuses:** `Implemented and verified` | `Implemented, hosted verification pending` | `Partially implemented` | `Provider blocked` | `Missing` | `Not applicable to assigned role`
@@ -33,11 +35,11 @@
 | **FR-21** | Customer dashboard balances, metrics, schedule & recent activity | `/dashboard`, `GET /api/dashboard` | `reporting-admin.test.ts` (6/6) | **Implemented and verified** | None |
 | **FR-22** | Transaction history, search, filters & pagination | `/transactions`, `/transactions/[id]`, `/api/transactions` | `reporting-admin.test.ts` | **Implemented and verified** | None |
 | **FR-23** | Transaction PDF receipt & reconciled CSV/PDF statements | `/transactions/[id]`, `/statements`, `/api/transactions/[id]/receipt`, `/api/statements` | `reporting-admin.test.ts` | **Implemented and verified** | None |
-| **FR-24** | In-app notifications, preferences, durable outbox & monthly split summary | `AppShell` bell, `/settings`, `email.ts`, `split-service.ts`, `sendMonthlySplitSummaries()` | `email-outbox.test.ts` (2/2), `reporting-admin.test.ts`, `remediation-09c.test.ts` | **Implemented, hosted verification pending** | Hosted cron trigger (`/api/internal/tick`) awaits GitHub Secrets / Vercel Cron run |
+| **FR-24** | In-app notifications, preferences, durable outbox & monthly split summary | `AppShell` bell, `/settings`, `email.ts`, `split-service.ts`, `sendMonthlySplitSummaries()` | `email-outbox.test.ts` (2/2), `reporting-admin.test.ts`, `remediation-09c.test.ts` | **Implemented, hosted verification pending** | GitHub scheduled tick workflow succeeded; individual notification effects and Vercel cron remain unverified |
 | **FR-25** | Profile, salary schedule, security settings & personal data export | `/settings`, `/api/me/profile`, `/api/me/password`, `/api/me/export` | `auth-kyc.test.ts`, `password-recovery.test.ts`, `remediation-09c.test.ts` | **Implemented and verified** | None |
 | **FR-26** | Access control, Neon RLS (`paysplit_runtime`), PII masking & secret retention | `auth.ts`, `db/index.ts`, `kyc_secrets` purge, encrypted+redacted `email_outbox` | `db-security.test.ts` (4/4), `remediation-08i.test.ts`, `remediation-09c.test.ts` | **Implemented and verified** | None |
 | **FR-27** | Double-entry immutable ledger & balance triggers | `ledger-service.ts`, `@paysplit/core` `postings`, `0001_ledger_invariants_and_rls.sql` | `ledger.test.ts` (8/8), `db-security.test.ts` (4/4) | **Implemented and verified** | None |
-| **FR-28** | Idempotency, uncertain reconciliation, recovery & reversals | `split-service.ts`, `reconciliation-service.ts`, `/api/internal/tick` | `payments-splits.test.ts`, `beneficiary-simulator.test.ts`, `remediation-09c.test.ts` | **Implemented, hosted verification pending** | Hosted cron & live HePaid webhook pending post-deploy config |
+| **FR-28** | Idempotency, uncertain reconciliation, recovery & reversals | `split-service.ts`, `reconciliation-service.ts`, `/api/internal/tick` | `payments-splits.test.ts`, `beneficiary-simulator.test.ts`, `remediation-09c.test.ts` | **Implemented, hosted verification pending** | GitHub scheduled tick workflow succeeded; individual reconciliation effects and HePaid webhook delivery remain unverified |
 | **FR-29** | Admin auth, recovery, role separation & secure bootstrap | `/admin/login`, `/admin/forgot-password`, `/admin/reset-password`, `bootstrap-admin.mjs` | `auth-kyc.test.ts`, `password-recovery.test.ts`, `pw-08g.cjs` | **Implemented and verified** | None |
 | **FR-30** | Admin dashboard totals, user search & masked detail inspection | `/admin`, `/admin/users`, `/admin/users/[id]`, `/api/admin/overview`, `/api/admin/users/*` | `reporting-admin.test.ts`, `pw-08g.cjs` | **Implemented and verified** | None |
 | **FR-31** | Admin financial transaction inspection & rule outcome breakdown | `/admin/transactions`, `/admin/transactions/[id]`, `/api/admin/transactions/*` | `reporting-admin.test.ts`, `pw-08g.cjs` | **Implemented and verified** | None |
@@ -50,7 +52,7 @@
 
 - **Scope §4–5 (Core Web MVP + Admin + Reporting):** Complete across all customer and admin routes, Figma-aligned UI, and Neon PostgreSQL backend.
 - **Scope §6 (Cross-Cutting):**
-  - Notifications & Monthly Summaries (`CC-01`): Implemented & tested locally; hosted cron pending.
+  - Notifications & Monthly Summaries (`CC-01`): Implemented & tested locally; GitHub scheduled tick workflow succeeded; individual hosted effects remain unverified.
   - CSV/PDF Exports & Personal Data Export (`CC-02` / `GET /api/me/export`): Implemented & tested.
   - OpenAPI 3.1 Specification (`docs/openapi.yaml`): Generated & covering all routes.
   - Mobile Native Apps & International Non-NG KYC: **Not applicable to assigned role** (Full Stack Web NGN capstone scope).

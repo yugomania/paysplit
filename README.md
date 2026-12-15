@@ -1,5 +1,7 @@
 # PaySplit
 
+> **Final status reference (2026-12-15):** See [Final Project Status](docs/FINAL_PROJECT_STATUS.md) for current evidence, sandbox boundaries and outstanding verification.
+
 PaySplit is an automated salary-partitioning and disbursement web application built for Nigerian (`NGN`) earners. Once a user's incoming salary is confirmed in their dedicated virtual collection account, PaySplit automatically partitions the funds across priority-ordered savings Goal Wallets and external Beneficiaries according to fixed-amount or percentage rules backed by a double-entry financial ledger.
 
 ---
@@ -7,6 +9,12 @@ PaySplit is an automated salary-partitioning and disbursement web application bu
 **Judges and reviewers** · [Start the evaluator testing guide](#evaluator-testing-guide) · [Test bank accounts](#test-bank-accounts) · [Check the results](#check-the-results)
 
 ## Live Application (Assessment Sandbox)
+
+- [Product demo video](https://youtu.be/U1e0SnxfJ2Q)
+- [Final project status](docs/FINAL_PROJECT_STATUS.md)
+- [Architecture](docs/ARCHITECTURE.md) · [Tool choices](TOOL_CHOICES.md) · [Final PRD matrix](docs/FINAL_PRD_COMPLIANCE_MATRIX.md)
+
+The NGN 100,000 evaluator example is not a verified provider maximum; larger payments have not been independently verified.
 
 - **Customer Application:** [https://paysplit-gamma.vercel.app](https://paysplit-gamma.vercel.app)
 - **Customer Registration:** [https://paysplit-gamma.vercel.app/register](https://paysplit-gamma.vercel.app/register)
@@ -204,7 +212,7 @@ The sandbox simulator supplies these outcomes. Only the Zenith number is used he
    | 3 | Beneficiary A (GTBank) | Percentage 15 | ₦15,000 |
    | 4 | Beneficiary B (Access) | Fixed 10000 | ₦10,000 |
 
-2. In the administrator window, open [Admin Pay-In](https://paysplit-gamma.vercel.app/admin/payin). Under **Sandbox Salary Simulation (Paystack Test Checkout)** select the exact customer email, enter `100000` and leave the Zenith checkbox **off**. Select **Initialize Sandbox Salary Simulation** once. Save the reference beginning with `ps_salsim_`.
+2. In the administrator window, open [Admin Pay-In](https://paysplit-gamma.vercel.app/admin/payin). Under **Sandbox Salary Simulation (Paystack Test Checkout)** search by customer name or email, select the exact customer email from the searchable selector, enter `100000` and leave the Zenith checkbox **off**. Select **Initialize Sandbox Salary Simulation** once. Save the reference beginning with `ps_salsim_`.
 3. Select **Open Paystack Test Checkout**. Confirm Test Mode, choose **Card** and use **Success** if offered. For manual entry use Paystack's [published test card](https://paystack.com/docs/payments/test-payments/) `4084 0840 8408 4081`, expiry `12/27`, CVV `408`. Use the linked documentation if the example expires. Never use a personal card.
 4. Return to Admin Pay-In and choose **Refresh Status**. Find the same reference under **Recent Sandbox Salary Simulations**. If it remains **PENDING**, follow the recovery steps below. A completed checkout credits the PaySplit test ledger. It does not fund the HePaid wallet or establish that a beneficiary was paid.
 

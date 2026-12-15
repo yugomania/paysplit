@@ -1,5 +1,7 @@
 # Security Policy & Threat Model
 
+> **Final status reference (2026-12-15):** See [Final Project Status](docs/FINAL_PROJECT_STATUS.md) for current evidence, sandbox boundaries and outstanding verification.
+
 **Verification Target:** OWASP Application Security Verification Standard (ASVS) Level 2 *(design and verification target; not a formal certification claim)*.
 
 ## 1. Secrets & Credential Hygiene

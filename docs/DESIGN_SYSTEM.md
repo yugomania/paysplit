@@ -1,5 +1,7 @@
 # PaySplit — Authoritative Figma Design System
 
+> **Final status reference (2026-12-15):** See [Final Project Status](FINAL_PROJECT_STATUS.md) for current evidence, sandbox boundaries and outstanding verification.
+
 Extracted directly from `goGqSzmoFajQ33FICmT7ep` (`Style Guide / Design system` `1:5`, `Web App design` `1:8`, and `App Design` `1:9`).
 
 ---

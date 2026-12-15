@@ -1,5 +1,7 @@
 # PaySplit — Tool Choices & Trade-offs
 
+> **Final status reference (2026-12-15):** See [Final Project Status](docs/FINAL_PROJECT_STATUS.md) for current evidence, sandbox boundaries and outstanding verification.
+
 **Full Stack Engineering Assessment | Ugochukwu Odagu**
 
 ## Frontend and backend

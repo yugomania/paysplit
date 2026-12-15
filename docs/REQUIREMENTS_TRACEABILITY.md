@@ -1,5 +1,7 @@
 # Requirements Traceability Matrix
 
+> **Final status reference (2026-12-15):** See [Final Project Status](FINAL_PROJECT_STATUS.md) for current evidence, sandbox boundaries and outstanding verification.
+
 > Status legend: **Backend & UI Implemented** | **Core / Unit Tested** | **Integration Tested (Live Neon DB)** | **Mock Provider Tested** | **Live Sandbox Verified** | **Blocked / External**
 
 | ID | Source | Priority | Component | Acceptance Criteria Summary | Automated Test | Live Provider / UI Status & Blockers |
@@ -15,7 +17,7 @@
 | FR-09 | PRD §8.4 | Must | Wallets CRUD | Categories, optional target, Save / Save & Create Rule, max 1 rule | `payments-splits.test.ts` (Passed, Live DB) | Backend & UI Implemented (`/wallets`) |
 | FR-10 | PRD §8.4 | Must | Wallet detail | Available/pending balances, total allocated/moved, target progress, linked rule, activity | `payments-splits.test.ts` (Passed, Live DB) | Backend & UI Implemented (`/wallets/[id]`) |
 | FR-11 | PRD §8.4 | Should (cond.) | Move to salary account | Internal ledger move `USER_WALLET -> USER_SALARY` w/ idempotency | `payments-splits.test.ts` + `ledger.test.ts` (Passed) | Backend & UI Implemented (`/wallets/[id]`) |
-| FR-12 | PRD §8.4 | Must | Beneficiaries CRUD | Categories, bank list, name enquiry, max 1 rule, masked acct | `payments-splits.test.ts` + `beneficiary-simulator.test.ts` (Passed) | Backend & UI Implemented (`/beneficiaries`); Live HePaid `GET /banks` & Paystack `GET /bank/resolve` verified; Dev Beneficiary Simulator active in non-production |
+| FR-12 | PRD §8.4 | Must | Beneficiaries CRUD | Categories, bank list, name enquiry, max 1 rule, masked acct | `payments-splits.test.ts` + `beneficiary-simulator.test.ts` (Passed) | Backend & UI Implemented (`/beneficiaries`); Live HePaid `GET /banks` & Paystack `GET /bank/resolve` verified; Assessment Beneficiary Simulator enabled in explicitly configured assessment mode with test keys, including hosted production builds |
 | FR-13 | PRD §8.4 | Must | Beneficiary detail | Masked details, linked rule, transfer history, bank revalidation on edit | `payments-splits.test.ts` (Passed, Live DB) | Backend & UI Implemented (`/beneficiaries/[id]`) |
 | FR-14 | PRD §8.5 | Must | Split rule creation | 1 rule/dest (`split_rules_one_per_dest_idx`), Fixed or % | `payments-splits.test.ts` (Passed, Live DB) | Backend & UI Implemented (`/rules`) |
 | FR-15 | PRD §8.5 | Must | Priority & % base | Priority 1–10, `createdAt` tie-break, % of original salary | `split.test.ts` + `payments-splits.test.ts` (Passed) | Core, Backend & UI Implemented |

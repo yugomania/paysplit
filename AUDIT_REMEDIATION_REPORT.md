@@ -1,5 +1,7 @@
 # PaySplit — Audit Remediation Report (Prompt 08I)
 
+> **Historical milestone record:** Findings and readiness verdicts below describe the original audit date, not necessarily the submitted application. Sandbox production-build lockout and missing CI database setup were subsequently remediated; scheduled tick workflow success is recorded in the [Final Project Status](docs/FINAL_PROJECT_STATUS.md). Provider limitations and unverified hosted effects remain as noted there.
+
 **Date:** 2026-12-13  
 **Baseline Commit:** `1bef72d` (`9cac467` + Prompt 08H audit reports)  
 **Classifications Used:** `RESOLVED AND VERIFIED` | `IMPLEMENTED — HOSTED VERIFICATION PENDING` | `PROVIDER BLOCKED` | `MANUAL CONFIGURATION REQUIRED` | `DOCUMENTED AND ACCEPTED` | `UNRESOLVED`

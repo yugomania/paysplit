@@ -1,5 +1,7 @@
 # PaySplit — Prompt 09C Remediation Report
 
+> **Historical milestone record:** Findings and readiness verdicts below describe the original audit date, not necessarily the submitted application. Sandbox production-build lockout and missing CI database setup were subsequently remediated; scheduled tick workflow success is recorded in the [Final Project Status](FINAL_PROJECT_STATUS.md). Provider limitations and unverified hosted effects remain as noted there.
+
 **Date:** 2026-12-14  
 **Baseline Commit:** `e264858` (`main`)  
 **Remediation Branch:** `remediation/prompt-09c`  

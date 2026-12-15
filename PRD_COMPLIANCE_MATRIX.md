@@ -1,5 +1,7 @@
 # PaySplit — PRD Compliance Matrix (`FR-01` to `FR-33`)
 
+> **Historical milestone record:** Findings and readiness verdicts below describe the original audit date, not necessarily the submitted application. Sandbox production-build lockout and missing CI database setup were subsequently remediated; scheduled tick workflow success is recorded in the [Final Project Status](docs/FINAL_PROJECT_STATUS.md). Provider limitations and unverified hosted effects remain as noted there.
+
 **Audit Date:** 2026-12-13  
 **Reference:** PaySplit PRD v1.2, Project Scope v0.1, Full Stack Role Brief, `docs/REQUIREMENTS_TRACEABILITY.md`  
 **Classifications Used:** `FULLY VERIFIED` | `IMPLEMENTED BUT NOT FULLY VERIFIED` | `PARTIALLY IMPLEMENTED` | `SIMULATED ONLY` | `PROVIDER BLOCKED` | `NOT IMPLEMENTED` | `OUTSIDE APPROVED SCOPE`

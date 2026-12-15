@@ -1,5 +1,7 @@
 # PaySplit Architecture
 
+> **Final status reference (2026-12-15):** See [Final Project Status](FINAL_PROJECT_STATUS.md) for current evidence, sandbox boundaries and outstanding verification.
+
 ## 1. Repository Layout
 ```text
 paysplit/
@@ -19,23 +21,19 @@ paysplit/
 │       │   ├── http.ts            # Central error handling & Zod body parser
 │       │   ├── crypto.ts          # Argon2id, AES-256-GCM, SHA-256, HMAC
 │       │   ├── db/                # Drizzle client + schema
-│       │   ├── providers/         # HePaid, Dojah, ZeptoMail adapters
+│       │   ├── providers/         # HePaid, Paystack, Dojah, ZeptoMail and assessment simulators
 │       │   └── ...                # Auth, ledger, and split services
 │       └── app/                   # Next.js App Router pages & API Route Handlers
-└── .github/workflows/ci.yml       # Lint, typecheck, test, build, Gitleaks, Semgrep
+└── .github/workflows/ci.yml       # Lint, typecheck, test, build, Dependency audit, Gitleaks
 ```
 
 ## 2. Database Roles, Pooled Connections & RLS
 - **Migration role (`neondb_owner`):** Owns tables and executes `drizzle-kit migrate`.
-- **Application runtime role (`paysplit_app`):** Granted `SELECT, INSERT, UPDATE, DELETE` on operational tables, and strictly `SELECT, INSERT` (no `UPDATE`/`DELETE`/`TRUNCATE`) on `ledger_entries`, `ledger_transactions`, and `audit_logs`.
+- **Application privilege role (`paysplit_app`), granted to the restricted login role `paysplit_runtime`:** Granted `SELECT, INSERT, UPDATE, DELETE` on operational tables, and strictly `SELECT, INSERT` (no `UPDATE`/`DELETE`/`TRUNCATE`) on `ledger_entries`, `ledger_transactions`, and `audit_logs`.
 - **Pooled connections + RLS:** With `pg.Pool` / Neon PgBouncer, session-level `SET` variables would leak across pooled requests. Every RLS-protected request executes inside `db.transaction()` and issues `SET LOCAL app.current_user_id = '<uuid>'` (or `SET LOCAL app.is_admin = 'true'`) so the setting is scoped strictly to that transaction.
 
-## 3. Durable Database-Backed Jobs
-Vercel serverless functions terminate after returning a response; no in-memory timers or post-response background promises are used.
+## 3. Scheduled Recovery and Durable Email Outbox
 
-- **Table:** `durable_jobs` (`kind`: `SPLIT_EXECUTION | TRANSFER_DISPATCH | PROVIDER_RECONCILIATION | EMAIL_NOTIFICATION`).
-- **Atomic claiming:** Workers claim batches inside a transaction using:
-  `SELECT ... FROM durable_jobs WHERE status = 'PENDING' AND run_after <= now() ORDER BY run_after ASC LIMIT 10 FOR UPDATE SKIP LOCKED`
-  and set `status = 'LOCKED'`, `locked_until = now() + interval '3 minutes'`, `locked_by = <workerId>`.
-- **Recovery & Retries:** Expired leases (`status = 'LOCKED' AND locked_until < now()`) are reclaimed automatically by the next `/api/internal/tick` run. Failed attempts increment `attempts` and push `run_after` with exponential backoff until `max_attempts` (8), then move to `DEAD_LETTER`.
-- **Concurrency protection:** `dedupe_key` (`UNIQUE`) prevents duplicate job enqueuing; money-moving jobs additionally lock `USER_SALARY` via `SELECT ... FOR UPDATE`.
+`runScheduledTick()` in `reconciliation-service.ts` recovers interrupted salary credits, reconciles transfers, processes reminders and summaries, drains the email outbox and purges expired records. Vercel cron and GitHub Actions can invoke `/api/internal/tick` with bearer authentication.
+
+The email outbox uses deduplication keys, `FOR UPDATE SKIP LOCKED` and a five-attempt failure threshold. The schema also defines `durable_jobs`; a general-purpose leased worker with eight-attempt retries is not established by the inspected runtime code and is not claimed as operational. See the final status for hosted workflow evidence.

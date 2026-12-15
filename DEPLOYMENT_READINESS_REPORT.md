@@ -1,5 +1,7 @@
 # PaySplit — Deployment Readiness Report (Vercel & Neon)
 
+> **Historical milestone record:** Findings and readiness verdicts below describe the original audit date, not necessarily the submitted application. Sandbox production-build lockout and missing CI database setup were subsequently remediated; scheduled tick workflow success is recorded in the [Final Project Status](docs/FINAL_PROJECT_STATUS.md). Provider limitations and unverified hosted effects remain as noted there.
+
 **Audit Date:** 2026-12-13  
 **Target Platform:** Vercel (Free Hobby Tier) + Neon PostgreSQL (Free Tier)  
 **Scope:** Phases K, O, P, R
