@@ -53,6 +53,7 @@ function RulesContent() {
   const [allocationValue, setAllocationValue] = useState('');
   const [priority, setPriority] = useState('1');
   const [saving, setSaving] = useState(false);
+  const [handledDestinationLink, setHandledDestinationLink] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -79,13 +80,35 @@ function RulesContent() {
   const destOptions = destType === 'WALLET' ? wallets : bens;
 
   useEffect(() => {
-    if (destOptions.length > 0 && !destOptions.some((d) => d.id === destId)) {
-      setDestId(destOptions[0]!.id);
+    if (loading || error || handledDestinationLink) return;
+    const params = new URLSearchParams(window.location.search);
+    const requestedType = params.get('destinationType');
+    const requestedId = params.get('destinationId');
+    setHandledDestinationLink(true);
+    if (!requestedType && !requestedId) return;
+    const options = requestedType === 'WALLET' ? wallets : requestedType === 'BENEFICIARY' ? bens : [];
+    if (!requestedId || !options.some((option) => option.id === requestedId)) {
+      toast('error', 'The requested split destination is unavailable. Select a valid destination manually.');
+      return;
     }
-  }, [destOptions, destId]);
+    setDestType(requestedType as 'WALLET' | 'BENEFICIARY');
+    setDestId(requestedId);
+    setOpen(true);
+  }, [loading, error, handledDestinationLink, wallets, bens, toast]);
+
+  useEffect(() => {
+    if (!handledDestinationLink) return;
+    if (!destOptions.some((d) => d.id === destId)) {
+      setDestId('');
+    }
+  }, [destOptions, destId, handledDestinationLink]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (!destOptions.some((option) => option.id === destId)) {
+      toast('error', 'Select a valid split destination.');
+      return;
+    }
     setSaving(true);
     try {
       await apiFetch('/api/rules', {
@@ -232,11 +255,12 @@ function RulesContent() {
         <form onSubmit={handleCreate} className="space-y-4">
           <Input label="Rule name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Monthly Rent" />
           <div className="grid grid-cols-2 gap-3">
-            <Select label="Destination type" value={destType} onChange={(e) => setDestType(e.target.value as 'WALLET' | 'BENEFICIARY')}>
+            <Select label="Destination type" value={destType} onChange={(e) => { setDestType(e.target.value as 'WALLET' | 'BENEFICIARY'); setDestId(''); }}>
               <option value="WALLET">Wallet</option>
               <option value="BENEFICIARY">Beneficiary</option>
             </Select>
             <Select label="Destination" value={destId} onChange={(e) => setDestId(e.target.value)}>
+              <option value="" disabled>Select a destination</option>
               {destOptions.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
