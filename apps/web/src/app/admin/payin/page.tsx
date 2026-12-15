@@ -1,9 +1,9 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Banknote, ExternalLink, RefreshCw } from 'lucide-react';
+import { Banknote, ChevronDown, ExternalLink, RefreshCw } from 'lucide-react';
 import { apiFetch, formatDateTime, formatKobo } from '@/lib/api-client';
 import { AdminShell } from '@/components/layouts/AdminShell';
 import {
@@ -13,7 +13,6 @@ import {
   ErrorBanner,
   Input,
   LoadingSkeleton,
-  Select,
   StatusBadge,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
@@ -88,6 +87,131 @@ interface SimulationDto {
   execution: PayinResultDto['execution'];
 }
 
+function matchesEligibleCustomer(user: EligibleUser, query: string): boolean {
+  const haystack = `${user.name} ${user.email}`.toLowerCase();
+  return query.trim().toLowerCase().split(/\s+/).every((term) => haystack.includes(term));
+}
+
+function EligibleCustomerSelector({
+  label, users, value, onChange, disabled, showWalletRef = false,
+}: {
+  label: string;
+  users: EligibleUser[];
+  value: string;
+  onChange: (id: string) => void;
+  disabled?: boolean;
+  showWalletRef?: boolean;
+}) {
+  const [search, setSearch] = useState('');
+  const [dropdownSearch, setDropdownSearch] = useState('');
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const selected = users.find((user) => user.userId === value);
+  const filtered = users.filter((user) => matchesEligibleCustomer(user, search));
+  const matches = filtered.filter((user) => matchesEligibleCustomer(user, dropdownSearch));
+
+  function selectCustomer(id: string) {
+    onChange(id);
+    setSearch('');
+    setDropdownSearch('');
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  function preventSearchSubmit(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Enter') event.preventDefault();
+  }
+
+  return (
+    <div className="min-w-0 space-y-2" onKeyDown={(event) => {
+      if (event.key === 'Escape' && open) {
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }}>
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <Input
+            label={`Search ${label.toLowerCase()}s`}
+            type="search"
+            placeholder="Name or email..."
+            autoComplete="off"
+            value={search}
+            disabled={disabled}
+            onKeyDown={preventSearchSubmit}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setDropdownSearch('');
+              onChange('');
+              setOpen(true);
+            }}
+          />
+        </div>
+        <Button type="button" size="sm" variant="outline" disabled={disabled || (!search && !dropdownSearch && !value)}
+          onClick={() => {
+            setSearch('');
+            setDropdownSearch('');
+            onChange('');
+            setOpen(false);
+          }}>
+          Clear
+        </Button>
+      </div>
+      <p className="text-xs text-ink-subtle" aria-live="polite">{filtered.length} eligible customers found</p>
+      <label className="block text-sm font-medium text-ink" htmlFor={`${panelId}-trigger`}>{label}</label>
+      <button
+        ref={triggerRef}
+        id={`${panelId}-trigger`}
+        type="button"
+        disabled={disabled}
+        aria-expanded={open}
+        aria-controls={panelId}
+        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-[10px] border border-[#d0d5dd] bg-surface px-3.5 py-2 text-left text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-50"
+        onClick={() => setOpen((previous) => !previous)}
+      >
+        <span className="min-w-0 break-all">
+          {selected ? `${selected.name} (${selected.email})` : 'Select a customer'}
+          {selected && showWalletRef && <span className="block text-xs text-ink-subtle">{selected.providerWalletRef}</span>}
+        </span>
+        <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div id={panelId} className="space-y-2 rounded-[10px] border border-surface-divider bg-surface p-2">
+          <Input
+            label="Search within dropdown"
+            type="search"
+            placeholder="Name or email..."
+            autoComplete="off"
+            value={dropdownSearch}
+            disabled={disabled}
+            onKeyDown={preventSearchSubmit}
+            onChange={(event) => {
+              setDropdownSearch(event.target.value);
+              onChange('');
+            }}
+          />
+          <div className="max-h-56 overflow-y-auto" aria-label="Matching eligible customers">
+            {matches.length === 0 ? (
+              <p className="p-2 text-sm text-ink-subtle" role="status">No matching eligible customers.</p>
+            ) : matches.map((user) => (
+              <button key={user.userId} type="button" disabled={disabled}
+                aria-pressed={value === user.userId}
+                className="block w-full break-all rounded-md px-3 py-2 text-left text-sm text-ink hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                onClick={() => selectCustomer(user.userId)}>
+                <span className="block font-medium">{user.name}</span>
+                <span className="block text-xs text-ink-subtle">{user.email}</span>
+                {showWalletRef && <span className="block text-xs text-ink-subtle">{user.providerWalletRef}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AdminPayinContent() {
   const { toast } = useToast();
   const searchParams = useSearchParams();
@@ -144,16 +268,16 @@ function AdminPayinContent() {
       const res = await apiFetch<{ eligibleUsers: EligibleUser[]; runs: PayinRunDto[] }>('/api/admin/payin');
       setEligibleUsers(res.eligibleUsers);
       setRuns(res.runs);
-      if (res.eligibleUsers.length > 0 && !selectedUserId) {
-        setSelectedUserId(res.eligibleUsers[0]!.userId);
-      }
+      setSelectedUserId((previous) =>
+        res.eligibleUsers.some((user) => user.userId === previous) ? previous : '',
+      );
       await loadSimulations();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load pay-in console');
     } finally {
       setLoading(false);
     }
-  }, [selectedUserId, loadSimulations]);
+  }, [loadSimulations]);
 
   useEffect(() => {
     void load();
@@ -161,7 +285,7 @@ function AdminPayinContent() {
 
   async function handleInitSimulation(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedUserId) return;
+    if (!selectedUser || simSubmitting || submitting) return;
     setSimSubmitting(true);
     setError(null);
     setLatestSim(null);
@@ -172,7 +296,7 @@ function AdminPayinContent() {
         amountMinor: string;
       }>('/api/admin/salary-simulation', {
         method: 'POST',
-        body: JSON.stringify({ targetUserId: selectedUserId, amountNaira: simAmountNaira, zenithPayout }),
+        body: JSON.stringify({ targetUserId: selectedUser.userId, amountNaira: simAmountNaira, zenithPayout }),
       });
       setZenithPayout(false);
       setLatestSim(res);
@@ -186,10 +310,14 @@ function AdminPayinContent() {
   }
 
   const selectedUser = eligibleUsers.find((u) => u.userId === selectedUserId) ?? null;
+  function selectEligibleCustomer(id: string) {
+    setSelectedUserId(id);
+    setZenithPayout(false);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedUser) return;
+    if (!selectedUser || submitting || simSubmitting) return;
     setSubmitting(true);
     setError(null);
     setLastResult(null);
@@ -242,13 +370,8 @@ function AdminPayinContent() {
           </div>
 
           <form onSubmit={handleInitSimulation} className="mt-4 grid gap-4 sm:grid-cols-3 sm:items-end">
-            <Select label="Eligible test customer" value={selectedUserId} onChange={(e) => { setSelectedUserId(e.target.value); setZenithPayout(false); }}>
-              {eligibleUsers.map((u) => (
-                <option key={u.userId} value={u.userId}>
-                  {u.name} ({u.email})
-                </option>
-              ))}
-            </Select>
+            <EligibleCustomerSelector label="Eligible test customer" users={eligibleUsers} value={selectedUserId}
+              onChange={selectEligibleCustomer} disabled={simSubmitting || submitting} />
             <Input
               label="Simulated salary (NGN)"
               type="number"
@@ -259,11 +382,11 @@ function AdminPayinContent() {
               onChange={(e) => setSimAmountNaira(e.target.value)}
             />
             <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" checked={zenithPayout} onChange={e => setZenithPayout(e.target.checked)} />
+              <input type="checkbox" checked={zenithPayout} disabled={!selectedUser || simSubmitting || submitting} onChange={e => setZenithPayout(e.target.checked)} />
               Use Paystack Test Mode for active Zenith 057 / 1000000001 rules on this checkout.
               Requires a separate Paystack test balance and may require OTP. Other rules are unchanged.
             </label>
-            <Button type="submit" loading={simSubmitting}>
+            <Button type="submit" loading={simSubmitting} disabled={!selectedUser || submitting}>
               Initialize Sandbox Salary Simulation
             </Button>
           </form>
@@ -365,13 +488,8 @@ function AdminPayinContent() {
           <Card>
             <h2 className="text-base font-semibold text-ink">Initiate Sandbox Salary Pay-In</h2>
             <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-              <Select label="Eligible customer" value={selectedUserId} onChange={(e) => { setSelectedUserId(e.target.value); setZenithPayout(false); }}>
-                {eligibleUsers.map((u) => (
-                  <option key={u.userId} value={u.userId}>
-                    {u.name} ({u.email}) — {u.providerWalletRef}
-                  </option>
-                ))}
-              </Select>
+              <EligibleCustomerSelector label="Eligible customer" users={eligibleUsers} value={selectedUserId}
+                onChange={selectEligibleCustomer} disabled={simSubmitting || submitting} showWalletRef />
               <Input
                 label="Salary amount (NGN)"
                 type="number"
@@ -381,7 +499,7 @@ function AdminPayinContent() {
                 value={amountNaira}
                 onChange={(e) => setAmountNaira(e.target.value)}
               />
-              <Button type="submit" size="lg" loading={submitting} className="w-full">
+              <Button type="submit" size="lg" loading={submitting} disabled={!selectedUser || simSubmitting} className="w-full">
                 Submit Sandbox Pay-In
               </Button>
             </form>
@@ -392,7 +510,7 @@ function AdminPayinContent() {
               Active Split Rules ({selectedUser?.activeRules.length ?? 0})
             </h3>
             {!selectedUser || selectedUser.activeRules.length === 0 ? (
-              <p className="mt-3 text-sm text-ink-subtle">This user has no active split rules (funds will remain in salary account).</p>
+              <p className="mt-3 text-sm text-ink-subtle">{selectedUser ? 'This user has no active split rules (funds will remain in salary account).' : 'Select an eligible customer to view active split rules.'}</p>
             ) : (
               <div className="mt-3 divide-y divide-surface-divider text-sm">
                 {selectedUser.activeRules.map((r) => (
