@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Building2, Copy, Share2 } from 'lucide-react';
 import { apiFetch, formatDate, formatKobo } from '@/lib/api-client';
 import { AppShell, useAuthUser } from '@/components/layouts/AppShell';
-import { Button, Card, ErrorBanner, Input, LoadingSkeleton, StatCard, StatusBadge } from '@/components/ui/primitives';
+import { Button, Card, ErrorBanner, Select, LoadingSkeleton, StatCard, StatusBadge } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
 import { SALARY_ACCOUNT_COPY, getSalaryAccountStatusMessage } from '@/lib/salary-account-status';
 
@@ -27,6 +27,13 @@ interface SalaryAccountDto {
     receivedAt: string;
   } | null;
   failureReason: string | null;
+}
+
+function ordinalDay(day: number): string {
+  const suffix = day % 100 >= 11 && day % 100 <= 13
+    ? 'th'
+    : day % 10 === 1 ? 'st' : day % 10 === 2 ? 'nd' : day % 10 === 3 ? 'rd' : 'th';
+  return `${day}${suffix}`;
 }
 
 function SalaryAccountContent() {
@@ -220,31 +227,44 @@ function SalaryAccountContent() {
           </Card>
 
           <Card>
-            <h3 className="text-base font-semibold text-ink">Expected Salary Date</h3>
-            <p className="mt-1 text-xs text-ink-muted">
-              Select your expected payday (1–31; short months automatically use the last calendar day). This date is
-              informational only and never triggers automatic splits without a confirmed salary credit.
+            <h3 className="text-base font-semibold text-ink">Expected Monthly Payday</h3>
+            <p className="mt-1 text-sm text-ink-muted">
+              Choose the day you normally receive your salary each month.
             </p>
-            <form onSubmit={handleSaveSchedule} className="mt-4 flex flex-wrap items-end gap-3">
-              <div className="w-40">
-                <Input
-                  label="Day of month (1–31)"
-                  type="number"
-                  min={1}
-                  max={31}
-                  required
-                  value={day}
-                  onChange={(e) => setDay(e.target.value)}
-                />
+            <form onSubmit={handleSaveSchedule} className="mt-4 space-y-4">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="w-40">
+                  <Select label="Monthly payday" value={day} onChange={(e) => setDay(e.target.value)}>
+                    {Array.from({ length: 31 }, (_, index) => index + 1).map((date) => (
+                      <option key={date} value={date}>{ordinalDay(date)}</option>
+                    ))}
+                  </Select>
+                </div>
+                <Button type="submit" loading={savingDay}>
+                  Save Monthly Payday
+                </Button>
               </div>
-              <Button type="submit" loading={savingDay}>
-                Save Expected Date
-              </Button>
-              {acct.nextExpectedDate && (
-                <p className="pb-2 text-xs text-ink-muted">
-                  Next expected date: <strong className="text-ink">{formatDate(acct.nextExpectedDate)}</strong>
-                </p>
+              <div className="grid gap-3 rounded-sm border border-surface-border bg-surface-muted p-4 sm:grid-cols-2">
+                <div>
+                  <p className="text-xs text-ink-muted">Saved salary schedule</p>
+                  <p className="mt-1 text-sm font-semibold text-ink">
+                    {acct.expectedDayOfMonth ? `Every month on the ${ordinalDay(acct.expectedDayOfMonth)}` : 'Not set yet'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-ink-muted">Next expected salary date</p>
+                  <p className="mt-1 text-sm font-semibold text-ink">
+                    {acct.nextExpectedDate ? formatDate(acct.nextExpectedDate) : 'Save a payday to view the date'}
+                  </p>
+                </div>
+              </div>
+              {String(acct.expectedDayOfMonth ?? '') !== day && (
+                <p className="text-xs text-ink-muted">Save your selection to update the schedule and next expected date.</p>
               )}
+              <p className="text-xs text-ink-muted">
+                For shorter months, the last calendar day applies. Your payday is informational only.
+                Automatic splits require a confirmed salary credit.
+              </p>
             </form>
           </Card>
         </>
